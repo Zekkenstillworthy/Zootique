@@ -97,8 +97,10 @@ class SubscriptionCatalogTestCase(unittest.TestCase):
 
         free_tier = tiers[0]
         self.assertEqual(free_tier["tier_name"], "Free")
+        self.assertTrue(free_tier["has_monthly"])
+        self.assertFalse(free_tier["has_yearly"])
         self.assertEqual(free_tier["monthly_price_formatted"], "0")
-        self.assertEqual(free_tier["yearly_price_formatted"], "0")
+        self.assertEqual(free_tier["yearly_price_formatted"], "")
         self.assertEqual(free_tier["yearly_savings_pct"], 0)
         self.assertEqual(free_tier["monthly_plan_id"], 12)
         self.assertIsNone(free_tier["yearly_plan_id"])
@@ -107,12 +109,36 @@ class SubscriptionCatalogTestCase(unittest.TestCase):
 
         standard_tier = tiers[1]
         self.assertEqual(standard_tier["tier_name"], "Standard")
+        self.assertTrue(standard_tier["has_monthly"])
+        self.assertTrue(standard_tier["has_yearly"])
         self.assertEqual(standard_tier["monthly_price_formatted"], "299")
         self.assertEqual(standard_tier["yearly_price_formatted"], "2,870")
         self.assertEqual(standard_tier["monthly_plan_id"], 2)
         self.assertEqual(standard_tier["yearly_plan_id"], 9)
         self.assertTrue(standard_tier["is_popular"])
         self.assertEqual(standard_tier["cta_label"], "Start with Standard")
+
+    def test_no_automatic_plan_fabrication_for_missing_billing_cycle(self):
+        monthly_only = [
+            SimpleNamespace(id=1, name="Standard", tier_level=1, price=299, duration="monthly", features="Core", limits='{}', is_active=True),
+        ]
+        tiers = get_landing_pricing_tiers(monthly_only)
+        self.assertEqual(len(tiers), 1)
+        self.assertTrue(tiers[0]["has_monthly"])
+        self.assertFalse(tiers[0]["has_yearly"])
+        self.assertIsNone(tiers[0]["yearly_plan_id"])
+        self.assertEqual(tiers[0]["yearly_price_formatted"], "")
+
+        yearly_only = [
+            SimpleNamespace(id=9, name="Pro Yearly", tier_level=2, price=4999, duration="yearly", features="Pro", limits='{}', is_active=True),
+        ]
+        tiers_y = get_landing_pricing_tiers(yearly_only)
+        self.assertEqual(len(tiers_y), 1)
+        self.assertFalse(tiers_y[0]["has_monthly"])
+        self.assertTrue(tiers_y[0]["has_yearly"])
+        self.assertIsNone(tiers_y[0]["monthly_plan_id"])
+        self.assertEqual(tiers_y[0]["monthly_price_formatted"], "")
+        self.assertEqual(tiers_y[0]["yearly_price_formatted"], "4,999")
 
     def test_resolve_tier_level_and_guard_preserve_zero(self):
         self.assertEqual(resolve_tier_level(0), 0)

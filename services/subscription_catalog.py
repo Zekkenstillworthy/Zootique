@@ -139,35 +139,60 @@ def sort_plans(plans: list[Any]) -> list[Any]:
     )
 
 
+def _landing_display_name(plan: Any | None, fallback_label: str) -> str:
+    if not plan:
+        return ""
+    raw = (getattr(plan, "name", "") or "").strip()
+    if not raw:
+        return fallback_label
+    return raw if raw.lower().endswith(("tier", "yearly", "monthly")) else f"{raw} Tier"
+
+
 def _build_landing_tier_entry(
     *,
-    primary_plan: Any,
     tier_lvl: int,
-    display_name: str,
     m_plan: Any | None,
     y_plan: Any | None,
-    m_price: float,
-    y_price: float,
-    y_equiv: float,
-    savings_pct: int,
     is_popular: bool,
     cta_label: str,
 ) -> dict[str, Any]:
+    primary_plan = m_plan or y_plan
     ctx = plan_context(primary_plan)
+    monthly_name = _landing_display_name(m_plan, ctx["tier_label"])
+    yearly_name = _landing_display_name(y_plan, ctx["tier_label"])
+
+    m_price = float(getattr(m_plan, "price", 0) or 0) if m_plan is not None else None
+    y_price = float(getattr(y_plan, "price", 0) or 0) if y_plan is not None else None
+
+    if y_price is not None:
+        y_equiv = y_price / 12.0
+        savings_pct = (
+            max(0, round((1.0 - (y_price / (m_price * 12.0))) * 100))
+            if (m_price is not None and m_price > 0)
+            else 0
+        )
+    else:
+        y_equiv = None
+        savings_pct = 0
+
     return {
         "id": primary_plan.id,
         "monthly_plan_id": m_plan.id if m_plan else None,
         "yearly_plan_id": y_plan.id if y_plan else None,
+        "has_monthly": m_plan is not None,
+        "has_yearly": y_plan is not None,
         "tier_level": tier_lvl,
         "tier_name": ctx["tier_name"],
         "tier_label": ctx["tier_label"],
-        "name": display_name,
+        "name": monthly_name or yearly_name,
+        "monthly_name": monthly_name,
+        "yearly_name": yearly_name,
         "description": ctx["description"],
         "monthly_price": m_price,
-        "monthly_price_formatted": _format_price(m_price),
+        "monthly_price_formatted": _format_price(m_price) if m_price is not None else "",
         "yearly_price": y_price,
-        "yearly_price_formatted": _format_price(y_price),
-        "yearly_monthly_formatted": _format_price(y_equiv),
+        "yearly_price_formatted": _format_price(y_price) if y_price is not None else "",
+        "yearly_monthly_formatted": _format_price(y_equiv) if y_equiv is not None else "",
         "yearly_savings_pct": savings_pct,
         "features": ctx["features"],
         "limits": ctx["limits"],
@@ -188,8 +213,6 @@ def get_landing_pricing_tiers(plans: list[Any] | None = None) -> list[dict[str, 
         active_plans = [p for p in plans if getattr(p, "is_active", True)]
 
     sorted_plans = sort_plans(active_plans)
-    landing_tiers: list[dict[str, Any]] = []
-
     monthly_plans: dict[int, Any] = {}
     yearly_plans: dict[int, Any] = {}
     other_plans: list[Any] = []
@@ -197,101 +220,40 @@ def get_landing_pricing_tiers(plans: list[Any] | None = None) -> list[dict[str, 
     for p in sorted_plans:
         tier_lvl = resolve_tier_level(getattr(p, "tier_level", None), default=1)
         dur = (getattr(p, "duration", "monthly") or "monthly").strip().lower()
-        if dur == "yearly":
-            if tier_lvl not in yearly_plans:
-                yearly_plans[tier_lvl] = p
-            else:
-                other_plans.append(p)
-        elif dur == "monthly":
-            if tier_lvl not in monthly_plans:
-                monthly_plans[tier_lvl] = p
-            else:
-                other_plans.append(p)
+        if dur == "yearly" and tier_lvl not in yearly_plans:
+            yearly_plans[tier_lvl] = p
+        elif dur == "monthly" and tier_lvl not in monthly_plans:
+            monthly_plans[tier_lvl] = p
         else:
             other_plans.append(p)
 
     all_tiers = sorted(set(list(monthly_plans.keys()) + list(yearly_plans.keys())))
-
-    for tier_lvl in all_tiers:
-        m_plan = monthly_plans.get(tier_lvl)
-        y_plan = yearly_plans.get(tier_lvl)
-        primary_plan = m_plan or y_plan
-
-        name = primary_plan.name
-        display_name = name if name.lower().endswith("tier") else f"{name} Tier"
-
-        if m_plan:
-            m_price = float(getattr(m_plan, "price", 0) or 0)
-            if y_plan:
-                y_price = float(getattr(y_plan, "price", 0) or 0)
-                y_equiv = y_price / 12.0
-                savings_pct = max(0, round((1.0 - (y_price / (m_price * 12.0))) * 100)) if m_price > 0 else 0
-            elif tier_lvl == 0 or m_price <= 0:
-                y_price = 0.0
-                y_equiv = 0.0
-                savings_pct = 0
-            else:
-                y_price = round(m_price * 12.0 * 0.8)
-                y_equiv = round(m_price * 0.8)
-                savings_pct = 20
-        else:
-            y_price = float(getattr(y_plan, "price", 0) or 0)
-            y_equiv = round(y_price / 12.0)
-            m_price = y_equiv
-            savings_pct = 0
-
-        is_popular = (tier_lvl == 1)
-        cta = "Start with Standard" if tier_lvl == 1 else ("Go Pro" if tier_lvl == 2 else f"Start with {primary_plan.name}")
-
-        landing_tiers.append(
-            _build_landing_tier_entry(
-                primary_plan=primary_plan,
-                tier_lvl=tier_lvl,
-                display_name=display_name,
-                m_plan=m_plan,
-                y_plan=y_plan,
-                m_price=m_price,
-                y_price=y_price,
-                y_equiv=y_equiv,
-                savings_pct=savings_pct,
-                is_popular=is_popular,
-                cta_label=cta,
-            )
-        )
-
+    tier_slots: list[tuple[int, Any | None, Any | None, bool]] = [
+        (tier_lvl, monthly_plans.get(tier_lvl), yearly_plans.get(tier_lvl), True)
+        for tier_lvl in all_tiers
+    ]
     for o_plan in other_plans:
         tier_lvl = resolve_tier_level(getattr(o_plan, "tier_level", None), default=1)
         dur = (getattr(o_plan, "duration", "monthly") or "monthly").strip().lower()
-        price_val = float(getattr(o_plan, "price", 0) or 0)
-        if tier_lvl == 0 or price_val <= 0:
-            m_price = 0.0
-            y_price = 0.0
-            y_equiv = 0.0
-            savings_pct = 0
-        elif dur == "yearly":
-            y_price = price_val
-            y_equiv = round(y_price / 12.0)
-            m_price = y_equiv
-            savings_pct = 0
-        else:
-            m_price = price_val
-            y_price = round(price_val * 12.0 * 0.8)
-            y_equiv = round(price_val * 0.8)
-            savings_pct = 20
+        tier_slots.append(
+            (tier_lvl, o_plan if dur != "yearly" else None, o_plan if dur == "yearly" else None, False)
+        )
 
+    landing_tiers: list[dict[str, Any]] = []
+    for tier_lvl, m_plan, y_plan, is_primary_slot in tier_slots:
+        primary_plan = m_plan or y_plan
+        is_popular = is_primary_slot and (tier_lvl == 1)
+        if is_primary_slot:
+            cta = "Start with Standard" if tier_lvl == 1 else ("Go Pro" if tier_lvl == 2 else f"Start with {primary_plan.name}")
+        else:
+            cta = f"Choose {primary_plan.name}"
         landing_tiers.append(
             _build_landing_tier_entry(
-                primary_plan=o_plan,
                 tier_lvl=tier_lvl,
-                display_name=o_plan.name,
-                m_plan=o_plan if dur != "yearly" else None,
-                y_plan=o_plan if dur == "yearly" else None,
-                m_price=m_price,
-                y_price=y_price,
-                y_equiv=y_equiv,
-                savings_pct=savings_pct,
-                is_popular=False,
-                cta_label=f"Choose {o_plan.name}",
+                m_plan=m_plan,
+                y_plan=y_plan,
+                is_popular=is_popular,
+                cta_label=cta,
             )
         )
 

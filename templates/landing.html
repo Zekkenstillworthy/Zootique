@@ -2452,17 +2452,33 @@
                 <p class="lp-pricing-subtitle">
                     Empower your wildlife park or animal farm with powerful management tools. Scale from basic listings to full operational command.
                 </p>
+                {% set has_any_monthly = (pricing_tiers | selectattr('has_monthly') | list | length) > 0 %}
+                {% set has_any_yearly = (pricing_tiers | selectattr('has_yearly') | list | length) > 0 %}
+                {% set max_yearly_savings = (pricing_tiers | map(attribute='yearly_savings_pct') | max) if pricing_tiers else 0 %}
+                {% if has_any_monthly or has_any_yearly %}
                 <div class="lp-pricing-toggle">
+                    {% if has_any_monthly %}
                     <button type="button" class="lp-toggle-btn active" id="btn-billing-monthly" onclick="toggleBillingCycle('monthly')">Monthly Billing</button>
-                    <button type="button" class="lp-toggle-btn" id="btn-billing-yearly" onclick="toggleBillingCycle('yearly')">
-                        Yearly Billing <span style="background:#dcfce7; color:#15803d; font-size:0.7rem; padding:0.15rem 0.45rem; border-radius:999px; margin-left:0.25rem;">Save 20%</span>
+                    {% endif %}
+                    {% if has_any_yearly %}
+                    <button type="button" class="lp-toggle-btn {% if not has_any_monthly %}active{% endif %}" id="btn-billing-yearly" onclick="toggleBillingCycle('yearly')">
+                        Yearly Billing
+                        {% if max_yearly_savings > 0 %}
+                        <span style="background:#dcfce7; color:#15803d; font-size:0.7rem; padding:0.15rem 0.45rem; border-radius:999px; margin-left:0.25rem;">Save {{ max_yearly_savings }}%</span>
+                        {% endif %}
                     </button>
+                    {% endif %}
                 </div>
+                {% endif %}
             </div>
 
             <div class="lp-pricing-grid">
                 {% for tier in pricing_tiers %}
-                <div class="lp-pricing-card {% if tier.is_popular %}popular{% endif %}">
+                {% set show_initially = tier.has_monthly if has_any_monthly else tier.has_yearly %}
+                <div class="lp-pricing-card {% if tier.is_popular %}popular{% endif %}"
+                     data-has-monthly="{{ 'true' if tier.has_monthly else 'false' }}"
+                     data-has-yearly="{{ 'true' if tier.has_yearly else 'false' }}"
+                     {% if not show_initially %}style="display:none;"{% endif %}>
                     {% if tier.is_popular %}
                     <span class="lp-popular-badge">Most Popular</span>
                     {% endif %}
@@ -2470,7 +2486,9 @@
                         <div style="font-size:0.75rem; font-weight:800; letter-spacing:0.08em; text-transform:uppercase; color:#1a4f32; margin-bottom:0.25rem;">
                             {{ tier.tier_label }}
                         </div>
-                        <h3 class="lp-plan-name">{{ tier.name }}</h3>
+                        <h3 class="lp-plan-name plan-name-display"
+                            data-monthly="{{ tier.monthly_name }}"
+                            data-yearly="{{ tier.yearly_name }}">{{ tier.monthly_name if show_initially and tier.has_monthly else tier.name }}</h3>
                         <p class="lp-plan-desc">{{ tier.description }}</p>
 
                         <div class="lp-plan-price">
@@ -2478,17 +2496,21 @@
                             <span class="lp-price-val plan-price-display"
                                   data-monthly="{{ tier.monthly_price_formatted }}"
                                   data-yearly="{{ tier.yearly_price_formatted }}">
-                                {{ tier.monthly_price_formatted }}
+                                {{ tier.monthly_price_formatted if (has_any_monthly and tier.has_monthly) else tier.yearly_price_formatted }}
                             </span>
                             <span class="lp-price-period plan-period-display"
                                   data-monthly="/ month"
-                                  data-yearly="/ year">/ month</span>
+                                  data-yearly="/ year">{{ '/ month' if (has_any_monthly and tier.has_monthly) else '/ year' }}</span>
                         </div>
                         <div style="font-size:0.78rem; color:#64748b; margin-top:-1.1rem; margin-bottom:1.15rem; min-height:1.2rem;">
+                            {% set yearly_note = '' %}
+                            {% if tier.has_yearly and tier.tier_level != 0 %}
+                                {% set yearly_note = '₱' ~ tier.yearly_monthly_formatted ~ '/mo' ~ (' · Save ' ~ tier.yearly_savings_pct ~ '%' if tier.yearly_savings_pct > 0 else '') %}
+                            {% endif %}
                             <span class="plan-note-display"
-                                  data-monthly="{{ '' if tier.tier_level == 0 else 'Billed monthly' }}"
-                                  data-yearly="{{ '' if tier.tier_level == 0 else ('₱' ~ tier.yearly_monthly_formatted ~ '/mo · Save ' ~ tier.yearly_savings_pct ~ '%') }}">
-                                {{ '' if tier.tier_level == 0 else 'Billed monthly' }}
+                                  data-monthly="{{ '' if (tier.tier_level == 0 or not tier.has_monthly) else 'Billed monthly' }}"
+                                  data-yearly="{{ yearly_note }}">
+                                {{ '' if (tier.tier_level == 0 or not (has_any_monthly and tier.has_monthly)) else 'Billed monthly' }}
                             </span>
                         </div>
 
@@ -2550,10 +2572,10 @@
                         </ul>
                     </div>
 
-                    <a href="{{ url_for('auth.register_admin_step1', plan_id=tier.monthly_plan_id or tier.id) if (tier.monthly_plan_id or tier.id) else url_for('auth.register_admin_step1') }}"
+                    <a href="{{ url_for('auth.register_admin_step1', plan_id=(tier.monthly_plan_id if (has_any_monthly and tier.has_monthly) else tier.yearly_plan_id) or tier.id) if (tier.monthly_plan_id or tier.yearly_plan_id or tier.id) else url_for('auth.register_admin_step1') }}"
                        class="lp-plan-btn plan-btn-display {% if tier.is_popular %}lp-plan-btn-solid{% else %}lp-plan-btn-outline{% endif %}"
-                       data-monthly-href="{{ url_for('auth.register_admin_step1', plan_id=tier.monthly_plan_id or tier.id) if (tier.monthly_plan_id or tier.id) else url_for('auth.register_admin_step1') }}"
-                       data-yearly-href="{{ url_for('auth.register_admin_step1', plan_id=tier.yearly_plan_id or tier.id) if (tier.yearly_plan_id or tier.id) else url_for('auth.register_admin_step1') }}">
+                       data-monthly-href="{{ url_for('auth.register_admin_step1', plan_id=tier.monthly_plan_id) if tier.monthly_plan_id else '' }}"
+                       data-yearly-href="{{ url_for('auth.register_admin_step1', plan_id=tier.yearly_plan_id) if tier.yearly_plan_id else '' }}">
                         {{ tier.cta_label }} &rarr;
                     </a>
                 </div>
@@ -2781,9 +2803,21 @@
         if (monthlyBtn) monthlyBtn.classList.toggle('active', !isYearly);
         if (yearlyBtn) yearlyBtn.classList.toggle('active', isYearly);
 
+        document.querySelectorAll('.lp-pricing-card').forEach(function(card) {
+            var available = isYearly
+                ? card.getAttribute('data-has-yearly') === 'true'
+                : card.getAttribute('data-has-monthly') === 'true';
+            card.style.display = available ? '' : 'none';
+        });
+
+        document.querySelectorAll('.plan-name-display').forEach(function(el) {
+            var val = isYearly ? el.getAttribute('data-yearly') : el.getAttribute('data-monthly');
+            if (val) el.textContent = val;
+        });
+
         document.querySelectorAll('.plan-price-display').forEach(function(el) {
             var val = isYearly ? el.getAttribute('data-yearly') : el.getAttribute('data-monthly');
-            if (val !== null) el.textContent = val;
+            if (val !== null && val !== '') el.textContent = val;
         });
 
         document.querySelectorAll('.plan-period-display').forEach(function(el) {
