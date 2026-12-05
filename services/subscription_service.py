@@ -25,9 +25,30 @@ def _duration_to_timedelta(duration_value: int, duration_unit: str) -> timedelta
         return timedelta(days=duration_value)
     if unit in {"week", "weeks"}:
         return timedelta(weeks=duration_value)
-    if unit in {"month", "months"}:
+    if unit in {"month", "months", "monthly"}:
         return _months_to_duration(duration_value)
+    if unit in {"year", "years", "yearly"}:
+        return _months_to_duration(12 * duration_value)
     raise SubscriptionValidationError("Duration unit must be days, weeks, or months.")
+
+
+def plan_duration_timedelta(plan: SubscriptionPlan) -> timedelta:
+    """Compute the exact duration timedelta for a SubscriptionPlan (days, weeks, months, yearly)."""
+    dur = (getattr(plan, "duration", "monthly") or "monthly").strip().lower()
+    raw_val = getattr(plan, "duration_value", None)
+    if raw_val is None:
+        raw_val = getattr(plan, "duration_months", 12 if dur == "yearly" else 1)
+    try:
+        val = max(int(raw_val or 1), 1)
+    except (TypeError, ValueError):
+        val = 1
+
+    if dur == "yearly":
+        months = max(int(getattr(plan, "duration_months", 12) or 12), 12 * val)
+        return _months_to_duration(months)
+    if dur in {"days", "weeks", "months"}:
+        return _duration_to_timedelta(val, dur)
+    return _months_to_duration(max(int(getattr(plan, "duration_months", 1) or 1), 1))
 
 
 def _new_subscription_reference(prefix: str, subscription_id: int) -> str:
@@ -92,7 +113,7 @@ def change_zoo_subscription_plan(*, subscription: ZooSubscription, new_plan: Sub
         raise SubscriptionValidationError("Selected plan is not active.")
 
     now = datetime.utcnow()
-    new_end = now + _months_to_duration(max(int(new_plan.duration_months or 1), 1))
+    new_end = now + plan_duration_timedelta(new_plan)
 
     subscription.plan_id = new_plan.id
     subscription.start_date = now
@@ -132,8 +153,7 @@ def subscribe_zoo_to_plan(
         raise SubscriptionValidationError("Selected plan is not active.")
 
     now = datetime.utcnow()
-    duration_months = max(int(plan.duration_months or 1), 1)
-    end_date = now + _months_to_duration(duration_months)
+    end_date = now + plan_duration_timedelta(plan)
 
     # Cancel any existing pending subscription for this zoo to avoid duplicates
     existing_pending = (
@@ -207,9 +227,7 @@ def approve_pending_subscription(*, subscription: ZooSubscription) -> tuple[ZooS
         previous.end_date = now
     subscription.status = "active"
     subscription.start_date = now
-    subscription.end_date = now + _months_to_duration(
-        max(int(subscription.plan.duration_months or 1), 1)
-    )
+    subscription.end_date = now + plan_duration_timedelta(subscription.plan)
 
     payment = SubscriptionPayment(
         subscription_id=subscription.id,

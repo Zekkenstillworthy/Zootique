@@ -100,9 +100,70 @@ def infer_tier_level(name: str, requested: int | None = None) -> int:
     return PLAN_NAME_TIER.get((name or "").strip().lower(), 1)
 
 
+def plan_duration_details(plan: Any) -> dict[str, Any]:
+    """Return normalized duration fields and human-readable labels for a plan."""
+    dur = (getattr(plan, "duration", "monthly") or "monthly").strip().lower()
+    raw_val = getattr(plan, "duration_value", None)
+    if raw_val is None or raw_val == "":
+        raw_val = getattr(plan, "duration_months", 1) if dur == "months" else 1
+    try:
+        val = max(int(raw_val), 1)
+    except (TypeError, ValueError):
+        val = 1
+
+    if dur == "yearly":
+        return {
+            "duration": "yearly",
+            "duration_value": val,
+            "duration_short": "/ yr",
+            "duration_period": "/ year",
+            "duration_display": "Yearly" if val == 1 else f"{val} Years",
+            "is_yearly": True,
+        }
+    if dur == "days":
+        unit = "day" if val == 1 else "days"
+        return {
+            "duration": "days",
+            "duration_value": val,
+            "duration_short": f"/ {val} {unit}" if val > 1 else "/ day",
+            "duration_period": f"/ {val} {unit}",
+            "duration_display": f"{val} {'Day' if val == 1 else 'Days'}",
+            "is_yearly": False,
+        }
+    if dur == "weeks":
+        unit = "week" if val == 1 else "weeks"
+        return {
+            "duration": "weeks",
+            "duration_value": val,
+            "duration_short": f"/ {val} {unit}" if val > 1 else "/ week",
+            "duration_period": f"/ {val} {unit}",
+            "duration_display": f"{val} {'Week' if val == 1 else 'Weeks'}",
+            "is_yearly": False,
+        }
+    if dur == "months":
+        unit = "month" if val == 1 else "months"
+        return {
+            "duration": "months",
+            "duration_value": val,
+            "duration_short": "/ mo" if val == 1 else f"/ {val} {unit}",
+            "duration_period": "/ month" if val == 1 else f"/ {val} {unit}",
+            "duration_display": "Monthly" if val == 1 else f"{val} Months",
+            "is_yearly": False,
+        }
+    return {
+        "duration": "monthly",
+        "duration_value": 1,
+        "duration_short": "/ mo",
+        "duration_period": "/ month",
+        "duration_display": "Monthly",
+        "is_yearly": False,
+    }
+
+
 def plan_context(plan: Any) -> dict[str, Any]:
     tier_lvl = resolve_tier_level(getattr(plan, "tier_level", None), default=1)
     metadata = tier_metadata(tier_lvl)
+    dur_info = plan_duration_details(plan)
     raw_limits = getattr(plan, "limits", None)
     try:
         limits = json.loads(raw_limits) if raw_limits else metadata["limits"]
@@ -121,7 +182,11 @@ def plan_context(plan: Any) -> dict[str, Any]:
             if line.strip()
         ) or tuple(metadata["features"]),
         "price": float(getattr(plan, "price", 0) or 0),
-        "duration": getattr(plan, "duration", "monthly") or "monthly",
+        "duration": dur_info["duration"],
+        "duration_value": dur_info["duration_value"],
+        "duration_short": dur_info["duration_short"],
+        "duration_period": dur_info["duration_period"],
+        "duration_display": dur_info["duration_display"],
         "duration_months": int(getattr(plan, "duration_months", 1) or 1),
         "is_active": bool(getattr(plan, "is_active", False)),
         "limits": limits,
@@ -175,6 +240,9 @@ def _build_landing_tier_entry(
         y_equiv = None
         savings_pct = 0
 
+    m_ctx = plan_context(m_plan) if m_plan else None
+    y_ctx = plan_context(y_plan) if y_plan else None
+
     return {
         "id": primary_plan.id,
         "monthly_plan_id": m_plan.id if m_plan else None,
@@ -190,8 +258,11 @@ def _build_landing_tier_entry(
         "description": ctx["description"],
         "monthly_price": m_price,
         "monthly_price_formatted": _format_price(m_price) if m_price is not None else "",
+        "monthly_period_label": m_ctx["duration_period"] if m_ctx else "/ month",
+        "monthly_duration_display": m_ctx["duration_display"] if m_ctx else "Monthly",
         "yearly_price": y_price,
         "yearly_price_formatted": _format_price(y_price) if y_price is not None else "",
+        "yearly_period_label": y_ctx["duration_period"] if y_ctx else "/ year",
         "yearly_monthly_formatted": _format_price(y_equiv) if y_equiv is not None else "",
         "yearly_savings_pct": savings_pct,
         "features": ctx["features"],
@@ -222,7 +293,7 @@ def get_landing_pricing_tiers(plans: list[Any] | None = None) -> list[dict[str, 
         dur = (getattr(p, "duration", "monthly") or "monthly").strip().lower()
         if dur == "yearly" and tier_lvl not in yearly_plans:
             yearly_plans[tier_lvl] = p
-        elif dur == "monthly" and tier_lvl not in monthly_plans:
+        elif dur in {"monthly", "days", "weeks", "months"} and tier_lvl not in monthly_plans:
             monthly_plans[tier_lvl] = p
         else:
             other_plans.append(p)

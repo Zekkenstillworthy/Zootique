@@ -210,7 +210,7 @@
               <div class="sub-plan-name">{{ plan.name }}</div>
               <div class="sub-plan-price">
                 &#8369;{{ "{:,.0f}".format(plan.price) }}
-                <small>/ {{ plan.duration }}</small>
+                <small>{{ plan_contexts[plan.id].duration_short }}</small>
               </div>
             </div>
 

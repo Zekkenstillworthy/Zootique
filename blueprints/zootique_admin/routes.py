@@ -1460,13 +1460,11 @@ def _build_subscription_management_context(edit_plan_id: str | None = None):
         if not short_desc:
             short_desc = "Subscription features"
 
-        duration = (getattr(plan, "duration", "monthly") or "monthly").strip().lower()
-        duration_label = "/mo" if duration == "monthly" else "/yr"
-
+        ctx = plan_context(plan)
         plan_tiers.append({
-            **plan_context(plan),
-            "description": short_desc or plan_context(plan)["description"],
-            "duration_label": duration_label,
+            **ctx,
+            "description": short_desc or ctx["description"],
+            "duration_label": ctx["duration_short"],
             "is_popular": bool(popular_plan_id and plan.id == popular_plan_id),
         })
 
@@ -1825,11 +1823,31 @@ def save_subscription_plan():
 
         return redirect(url_for('zootique_admin.subscription_pricing_tiers'))
 
-    if duration not in ('monthly', 'yearly'):
+    if duration not in ('monthly', 'yearly', 'days', 'weeks', 'months'):
 
-        flash('Duration must be monthly or yearly.', 'error')
+        flash('Duration must be Monthly, Yearly, Days, Weeks, or Months.', 'error')
 
         return redirect(url_for('zootique_admin.subscription_pricing_tiers'))
+
+    duration_value_raw = (request.form.get('duration_value') or '').strip()
+
+    if duration in ('days', 'weeks', 'months'):
+
+        if not duration_value_raw.isdigit() or int(duration_value_raw) < 1 or int(duration_value_raw) > 3650:
+
+            flash('Duration length must be between 1 and 3,650.', 'error')
+
+            return redirect(url_for('zootique_admin.subscription_pricing_tiers'))
+
+        duration_value = int(duration_value_raw)
+
+    elif duration == 'yearly':
+
+        duration_value = 1
+
+    else:
+
+        duration_value = 1
 
     try:
 
@@ -1863,7 +1881,16 @@ def save_subscription_plan():
 
         limits = None
 
-    duration_months = 1 if duration == 'monthly' else 12
+    if duration == 'yearly':
+        duration_months = 12
+    elif duration == 'months':
+        duration_months = duration_value
+    elif duration == 'weeks':
+        duration_months = max(1, (duration_value * 7 + 29) // 30)
+    elif duration == 'days':
+        duration_months = max(1, (duration_value + 29) // 30)
+    else:
+        duration_months = 1
 
     is_new = False
 
@@ -1902,6 +1929,8 @@ def save_subscription_plan():
     plan.price = price_value
 
     plan.duration = duration
+
+    plan.duration_value = duration_value
 
     plan.duration_months = duration_months
 

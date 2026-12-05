@@ -7,6 +7,7 @@ from services.subscription_catalog import (
     get_landing_pricing_tiers,
     infer_tier_level,
     plan_context,
+    plan_duration_details,
     resolve_tier_level,
     sort_plans,
     tier_label,
@@ -20,6 +21,7 @@ from services.subscription_guard import (
 from services.subscription_service import (
     SubscriptionValidationError,
     _duration_to_timedelta,
+    plan_duration_timedelta,
     set_zoo_free_tier_duration,
 )
 
@@ -163,7 +165,7 @@ class SubscriptionCatalogTestCase(unittest.TestCase):
         self.assertEqual(_duration_to_timedelta(2, "weeks"), timedelta(days=14))
         self.assertEqual(_duration_to_timedelta(3, "months"), timedelta(days=90))
         with self.assertRaises(SubscriptionValidationError):
-            _duration_to_timedelta(1, "years")
+            _duration_to_timedelta(1, "hours")
 
     def test_set_zoo_free_tier_duration_updates_existing_free_subscription(self):
         free_plan = SimpleNamespace(id=12, tier_level=0, is_active=True)
@@ -209,6 +211,29 @@ class SubscriptionCatalogTestCase(unittest.TestCase):
         self.assertEqual(existing_free.status, "active")
         self.assertEqual(paid_sub.status, "expired")
         mock_db.session.commit.assert_called_once()
+
+    def test_plan_duration_supports_days_weeks_months_and_landing_period(self):
+        free_14d = SimpleNamespace(
+            id=12, name="Free Trial", tier_level=0, price=0,
+            duration="days", duration_value=14, duration_months=1,
+            features="14-day trial", limits="{}", is_active=True,
+        )
+        free_2w = SimpleNamespace(
+            id=13, name="Free 2W", tier_level=0, price=0,
+            duration="weeks", duration_value=2, duration_months=1,
+            features="2-week trial", limits="{}", is_active=True,
+        )
+        self.assertEqual(plan_duration_timedelta(free_14d), timedelta(days=14))
+        self.assertEqual(plan_duration_timedelta(free_2w), timedelta(weeks=2))
+        details = plan_duration_details(free_14d)
+        self.assertEqual(details["duration_display"], "14 Days")
+        self.assertEqual(details["duration_period"], "/ 14 days")
+
+        tiers = get_landing_pricing_tiers([free_14d])
+        self.assertEqual(len(tiers), 1)
+        self.assertTrue(tiers[0]["has_monthly"])
+        self.assertFalse(tiers[0]["has_yearly"])
+        self.assertEqual(tiers[0]["monthly_period_label"], "/ 14 days")
 
 
 if __name__ == "__main__":

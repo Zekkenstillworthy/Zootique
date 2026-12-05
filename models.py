@@ -553,7 +553,8 @@ class SubscriptionPlan(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(50), nullable=False, unique=True)  # Standard/Pro
     price = db.Column(db.Float, nullable=False)
-    duration = db.Column(db.String(10), nullable=False)  # monthly|yearly
+    duration = db.Column(db.String(10), nullable=False)  # monthly|yearly|days|weeks|months
+    duration_value = db.Column(db.Integer, nullable=False, default=1)
     duration_months = db.Column(db.Integer, nullable=False)
     features = db.Column(db.Text, nullable=True)
     limits = db.Column(db.Text, nullable=True)

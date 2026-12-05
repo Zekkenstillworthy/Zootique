@@ -65,7 +65,7 @@
           <tr>
             <td class="fw-600">{{ p.name }} <span class="sa-pill">{{ tier_label(p.tier_level) if tier_label is defined else '' }}</span></td>
             <td style="text-align:right; font-weight:900;">₱{{ "{:,.2f}".format(p.price) }}</td>
-            <td style="text-transform:capitalize;">{{ p.duration }}</td>
+            <td style="text-transform:capitalize;">{{ p_tier.duration_display if p_tier else p.duration }}</td>
             <td style="color:var(--text-muted); font-size:12px;">{{ (p.features or '—')|replace('\n', ', ') }}</td>
             <td style="text-align:right;">
               <div style="display:flex; gap:6px; justify-content:flex-end; align-items:center;">
@@ -75,6 +75,7 @@
                   data-name="{{ p.name }}"
                   data-price="{{ p.price }}"
                   data-duration="{{ p.duration }}"
+                  data-duration-value="{{ p.duration_value or 1 }}"
                   data-features="{{ p.features or '' }}"
                   data-tier="{{ p.tier_level }}"
                   data-limits='{{ p_tier.limits|tojson if p_tier else "{}" }}'>
@@ -101,71 +102,113 @@
 </div>
 
 <!-- Plan Manager Modal / Popup -->
-<div id="planManagerModal" style="display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.65); backdrop-filter: blur(4px); z-index: 2000; align-items: center; justify-content: center; padding: 1.5rem; overflow-y: auto; transition: all 0.2s ease;">
-  <div class="card-panel" style="width: 100%; max-width: 540px; margin: auto; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.2), 0 10px 10px -5px rgba(0, 0, 0, 0.1); border-radius: var(--border-radius, 12px); overflow: hidden; transform: translateY(0); transition: transform 0.2s ease; max-height: 90vh; overflow-y: auto;">
-    <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; padding: 1rem 1.5rem; border-bottom: 1px solid var(--border-light, #e2e8f0);">
-      <h2 id="planModalTitle" style="margin: 0; font-size: 1.1rem; font-weight: 700;">PLAN MANAGER — Add</h2>
-      <button type="button" onclick="closePlanModal()" style="background: none; border: none; font-size: 1.5rem; line-height: 1; color: var(--text-muted, #64748b); cursor: pointer; padding: 0;">&times;</button>
+<div id="planManagerModal" class="zf-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="planModalTitle">
+  <div class="zf-modal-dialog" style="max-width: 620px;">
+    <div class="zf-modal-header">
+      <div class="sa-modal-head-left">
+        <span class="sa-modal-badge-icon"><i class="fa-solid fa-layer-group"></i></span>
+        <div>
+          <h3 class="zf-modal-title" id="planModalTitle" style="color: var(--text, #0f172a);">Plan Manager — Add Plan</h3>
+          <div class="sa-modal-sub">Configure pricing, billing/trial duration, features, and limits.</div>
+        </div>
+      </div>
+      <button type="button" class="zf-modal-close" onclick="closePlanModal()" aria-label="Close">&times;</button>
     </div>
-    <div class="card-body" style="padding: 1.25rem 1.5rem;">
-      <form id="planModalForm" method="post" action="{{ url_for('zootique_admin.save_subscription_plan') }}" style="display:flex; flex-direction:column; gap:14px;">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <input type="hidden" id="modalPlanId" name="plan_id" value="">
-        <input type="hidden" id="modalPlanLimits" name="limits" value="">
 
-        <div>
-          <label style="display:block; font-size:0.8rem; font-weight:700; color:var(--text-muted, #64748b); margin-bottom:4px;">Plan Name</label>
-          <input type="text" id="modalPlanName" name="name" placeholder="Standard or Pro" required style="width:100%;">
-        </div>
+    <form id="planModalForm" method="post" action="{{ url_for('zootique_admin.save_subscription_plan') }}" style="display:flex; flex-direction:column; min-height:0; flex:1; overflow:hidden;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" id="modalPlanId" name="plan_id" value="">
+      <input type="hidden" id="modalPlanLimits" name="limits" value="">
 
-        <div class="form-grid-2">
-          <div>
-            <label style="display:block; font-size:0.8rem; font-weight:700; color:var(--text-muted, #64748b); margin-bottom:4px;">Price (₱)</label>
-            <input type="number" id="modalPlanPrice" name="price" step="0.01" placeholder="0.00" required style="width:100%;">
+      <div class="zf-modal-body" style="padding: 18px 20px;">
+        <!-- Plan Identity & Duration -->
+        <div class="sa-modal-section">
+          <div class="sa-modal-section-title"><i class="fa-solid fa-sliders"></i> Plan Details &amp; Duration</div>
+          <div class="form-grid-2" style="gap: 12px; margin-bottom: 12px;">
+            <div>
+              <label class="sa-modal-label" for="modalPlanName">Plan Name</label>
+              <input type="text" id="modalPlanName" name="name" class="zf-control" placeholder="e.g. Free Trial, Standard, Pro" required>
+            </div>
+            <div>
+              <label class="sa-modal-label" for="modalPlanTier">Access Tier</label>
+              <select id="modalPlanTier" name="tier_level" class="zf-control" required>
+                <option value="0">Free Tier</option>
+                <option value="1" selected>Standard Tier</option>
+                <option value="2">Pro Tier</option>
+              </select>
+            </div>
           </div>
-          <div>
-            <label style="display:block; font-size:0.8rem; font-weight:700; color:var(--text-muted, #64748b); margin-bottom:4px;">Duration</label>
-            <select id="modalPlanDuration" name="duration" required style="width:100%;">
-              <option value="monthly">Monthly</option>
-              <option value="yearly">Yearly</option>
-            </select>
+
+          <div class="form-grid-2" style="gap: 12px;">
+            <div>
+              <label class="sa-modal-label" for="modalPlanPrice">Price (₱)</label>
+              <input type="number" id="modalPlanPrice" name="price" class="zf-control" step="0.01" min="0" placeholder="0.00" required>
+            </div>
+            <div>
+              <label class="sa-modal-label" for="modalPlanDuration">Duration Type</label>
+              <select id="modalPlanDuration" name="duration" class="zf-control" required>
+                <option value="monthly">Monthly</option>
+                <option value="yearly">Yearly</option>
+                <option value="days">Custom (Days)</option>
+                <option value="weeks">Custom (Weeks)</option>
+                <option value="months">Custom (Months)</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="modalPlanDurationValueWrap" style="display:none; margin-top: 12px; padding-top: 12px; border-top: 1px dashed #cbd5e1;">
+            <div style="display:flex; align-items:flex-end; gap:12px; flex-wrap:wrap;">
+              <div style="flex:1; min-width:150px;">
+                <label class="sa-modal-label" for="modalPlanDurationValue">Duration Length (<span id="modalPlanDurationUnitLabel">Days</span>)</label>
+                <input type="number" id="modalPlanDurationValue" name="duration_value" class="zf-control" min="1" max="3650" value="14">
+              </div>
+              <div style="flex:1.4; min-width:210px;">
+                <span class="sa-modal-label">Quick Presets</span>
+                <div class="sa-preset-row" style="margin-top:0;">
+                  <button type="button" class="sa-preset-chip plan-dur-preset" data-dur="days" data-val="7">7 Days</button>
+                  <button type="button" class="sa-preset-chip plan-dur-preset" data-dur="days" data-val="14">14 Days</button>
+                  <button type="button" class="sa-preset-chip plan-dur-preset" data-dur="weeks" data-val="2">2 Weeks</button>
+                  <button type="button" class="sa-preset-chip plan-dur-preset" data-dur="months" data-val="1">1 Month</button>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
-        <div>
-          <label style="display:block; font-size:0.8rem; font-weight:700; color:var(--text-muted, #64748b); margin-bottom:4px;">Access Tier</label>
-          <select name="tier_level" required style="width:100%;">
-            <option value="0">Free Tier</option>
-            <option value="1" selected>Standard Tier</option>
-            <option value="2">Pro Tier</option>
-          </select>
+        <!-- Features -->
+        <div class="sa-modal-section">
+          <div class="sa-modal-section-title"><i class="fa-solid fa-list-check"></i> Included Features</div>
+          <label class="sa-modal-label" for="modalPlanFeatures">Features (one per line)</label>
+          <textarea id="modalPlanFeatures" name="features" class="zf-control" rows="4" placeholder="Up to 10 Animals&#10;3 Zones&#10;20 Bookings&#10;2 staff accounts"></textarea>
         </div>
 
-        <div>
-          <label style="display:block; font-size:0.8rem; font-weight:700; color:var(--text-muted, #64748b); margin-bottom:4px;">Features (one per line)</label>
-          <textarea id="modalPlanFeatures" name="features" rows="6" placeholder="Up to 500 Animals&#10;3 Admin Users&#10;Standard Reporting" style="width:100%; font-family:inherit;"></textarea>
-        </div>
-
-        <fieldset class="plan-limits-editor">
-          <legend>Limits</legend>
-          <div class="plan-limits-grid">
-            {% for key, label in [('staff_accounts', 'Staff accounts'), ('zones', 'Zones'), ('animals', 'Animals'), ('bookings_per_month', 'Bookings per month'), ('promo_bundles', 'Promo bundles')] %}
-            <label class="plan-limit-field">
-              <span>{{ label }}</span>
-              <input type="number" min="-1" step="1" data-limit-key="{{ key }}" value="0">
-              <span class="plan-limit-unlimited"><input type="checkbox" data-limit-unlimited="{{ key }}"> Unlimited</span>
-            </label>
+        <!-- Limits -->
+        <div class="sa-modal-section">
+          <div class="sa-modal-section-title"><i class="fa-solid fa-gauge-high"></i> Resource Limits</div>
+          <div class="sa-limits-cards">
+            {% for key, label in [('staff_accounts', 'Staff accounts'), ('zones', 'Zones'), ('animals', 'Animals'), ('bookings_per_month', 'Bookings / month'), ('promo_bundles', 'Promo bundles')] %}
+            <div class="sa-limit-card">
+              <div class="sa-limit-card-top">
+                <span>{{ label }}</span>
+                <label class="sa-unlimited-toggle">
+                  <input type="checkbox" data-limit-unlimited="{{ key }}"> Unlimited
+                </label>
+              </div>
+              <input type="number" class="zf-control" min="0" step="1" data-limit-key="{{ key }}" value="0" style="padding: 7px 10px; font-size: 13px;">
+            </div>
             {% endfor %}
           </div>
-          <small>Use Unlimited for a limit with no cap.</small>
-        </fieldset>
-
-        <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:6px;">
-          <button class="btn btn-ghost" type="button" onclick="closePlanModal()">Cancel</button>
-          <button class="btn btn-primary" type="submit"><i class="fa-solid fa-floppy-disk"></i> Save Plan</button>
+          <div style="font-size: 11.5px; color: var(--text-muted, #64748b); margin-top: 8px;">
+            <i class="fa-solid fa-circle-info" style="margin-right:4px;"></i> Check <strong>Unlimited</strong> for quotas with no cap.
+          </div>
         </div>
-      </form>
-    </div>
+      </div>
+
+      <div class="zf-modal-footer">
+        <button class="btn btn-ghost" type="button" onclick="closePlanModal()">Cancel</button>
+        <button class="btn btn-primary" type="submit"><i class="fa-solid fa-floppy-disk"></i> Save Plan</button>
+      </div>
+    </form>
   </div>
 </div>
 
@@ -177,7 +220,23 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 });
 
-window.openPlanModal = function(id = '', name = '', price = '', duration = 'monthly', features = '', tier = '1', limits = {}) {
+function syncDurationValueVisibility() {
+  const durSel = document.getElementById('modalPlanDuration');
+  const wrap = document.getElementById('modalPlanDurationValueWrap');
+  const valInput = document.getElementById('modalPlanDurationValue');
+  const unitLabel = document.getElementById('modalPlanDurationUnitLabel');
+  if (!durSel || !wrap) return;
+
+  const val = durSel.value;
+  const isCustom = (val === 'days' || val === 'weeks' || val === 'months');
+  wrap.style.display = isCustom ? 'block' : 'none';
+  if (valInput) valInput.required = isCustom;
+  if (unitLabel) {
+    unitLabel.textContent = val === 'days' ? 'Days' : (val === 'weeks' ? 'Weeks' : 'Months');
+  }
+}
+
+window.openPlanModal = function(id = '', name = '', price = '', duration = 'monthly', durationValue = '1', features = '', tier = '1', limits = {}) {
   const modal = document.getElementById('planManagerModal');
   if (modal && modal.parentElement !== document.body) {
     document.body.appendChild(modal);
@@ -187,29 +246,33 @@ window.openPlanModal = function(id = '', name = '', price = '', duration = 'mont
   const planName = document.getElementById('modalPlanName');
   const planPrice = document.getElementById('modalPlanPrice');
   const planDuration = document.getElementById('modalPlanDuration');
+  const planDurationVal = document.getElementById('modalPlanDurationValue');
   const planFeatures = document.getElementById('modalPlanFeatures');
-  const planLimits = document.getElementById('modalPlanLimits');
-  const planTier = document.querySelector('#planModalForm select[name="tier_level"]');
+  const planTier = document.getElementById('modalPlanTier');
 
   if (!modal) return;
 
   if (id) {
-    title.innerText = 'PLAN MANAGER — Edit Plan';
+    title.innerText = 'Plan Manager — Edit Plan';
     planId.value = id;
     planName.value = name;
     planPrice.value = price;
     planDuration.value = duration || 'monthly';
+    if (planDurationVal) planDurationVal.value = durationValue || '1';
     planFeatures.value = features;
-    if (planTier) planTier.value = tier || '1';
+    if (planTier) planTier.value = (tier !== '' && tier !== null && tier !== undefined) ? String(tier) : '1';
   } else {
-    title.innerText = 'PLAN MANAGER — Add Plan';
+    title.innerText = 'Plan Manager — Add Plan';
     planId.value = '';
     planName.value = '';
     planPrice.value = '';
     planDuration.value = 'monthly';
+    if (planDurationVal) planDurationVal.value = '14';
     planFeatures.value = '';
     if (planTier) planTier.value = '1';
   }
+
+  syncDurationValueVisibility();
 
   const parsedLimits = typeof limits === 'string' ? JSON.parse(limits || '{}') : (limits || {});
   document.querySelectorAll('[data-limit-key]').forEach(input => {
@@ -221,7 +284,7 @@ window.openPlanModal = function(id = '', name = '', price = '', duration = 'mont
     input.disabled = value < 0;
   });
   syncModalLimits();
-  modal.style.display = 'flex';
+  modal.classList.add('open');
 };
 
 window.syncModalLimits = function() {
@@ -237,7 +300,7 @@ window.syncModalLimits = function() {
 
 window.closePlanModal = function() {
   const modal = document.getElementById('planManagerModal');
-  if (modal) modal.style.display = 'none';
+  if (modal) modal.classList.remove('open');
 };
 
 document.addEventListener('click', function(e) {
@@ -249,14 +312,46 @@ document.addEventListener('click', function(e) {
       btn.getAttribute('data-name') || '',
       btn.getAttribute('data-price') || '',
       btn.getAttribute('data-duration') || 'monthly',
-      btn.getAttribute('data-features') || ''
-      ,btn.getAttribute('data-tier') || '1',
+      btn.getAttribute('data-duration-value') || '1',
+      btn.getAttribute('data-features') || '',
+      btn.getAttribute('data-tier') || '1',
       btn.getAttribute('data-limits') || '{}'
     );
+    return;
+  }
+
+  const preset = e.target.closest('.plan-dur-preset');
+  if (preset) {
+    e.preventDefault();
+    const durSel = document.getElementById('modalPlanDuration');
+    const valInput = document.getElementById('modalPlanDurationValue');
+    if (durSel) durSel.value = preset.getAttribute('data-dur') || 'days';
+    if (valInput) valInput.value = preset.getAttribute('data-val') || '14';
+    syncDurationValueVisibility();
   }
 });
 
 document.addEventListener('DOMContentLoaded', function() {
+  const durSel = document.getElementById('modalPlanDuration');
+  if (durSel) durSel.addEventListener('change', syncDurationValueVisibility);
+
+  const tierSel = document.getElementById('modalPlanTier');
+  if (tierSel) {
+    tierSel.addEventListener('change', function() {
+      const planId = document.getElementById('modalPlanId');
+      const priceInput = document.getElementById('modalPlanPrice');
+      if (this.value === '0' && (!planId || !planId.value)) {
+        if (priceInput && !priceInput.value) priceInput.value = '0';
+        if (durSel && durSel.value === 'monthly') {
+          durSel.value = 'days';
+          const valInput = document.getElementById('modalPlanDurationValue');
+          if (valInput) valInput.value = '14';
+          syncDurationValueVisibility();
+        }
+      }
+    });
+  }
+
   document.querySelectorAll('[data-limit-key]').forEach(input => input.addEventListener('input', syncModalLimits));
   document.querySelectorAll('[data-limit-unlimited]').forEach(toggle => toggle.addEventListener('change', function() {
     const input = document.querySelector(`[data-limit-key="${this.dataset.limitUnlimited}"]`);

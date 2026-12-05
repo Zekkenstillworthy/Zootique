@@ -146,68 +146,78 @@
 </div>
 
 <!-- Per-Zoo Free Tier Duration Modal -->
-<div id="freeTierDurationModal" style="display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.65); backdrop-filter: blur(4px); z-index: 2000; align-items: center; justify-content: center; padding: 1.5rem; overflow-y: auto;">
-  <div class="card-panel" style="width: 100%; max-width: 480px; margin: auto; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.2); border-radius: var(--border-radius, 12px); overflow: hidden;">
-    <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; padding: 1rem 1.5rem; border-bottom: 1px solid var(--border-light, #e2e8f0);">
-      <div>
-        <h2 style="margin: 0; font-size: 1.05rem; font-weight: 800;">Free Tier Duration Limit</h2>
-        <div id="ftModalZooSubtitle" style="font-size: 12px; color: var(--text-muted); margin-top: 2px;"></div>
-      </div>
-      <button type="button" onclick="closeFreeTierModal()" style="background: none; border: none; font-size: 1.4rem; line-height: 1; color: var(--text-muted); cursor: pointer; padding: 0;">&times;</button>
-    </div>
-    <div class="card-body" style="padding: 1.25rem 1.5rem;">
-      <div id="ftPaidPlanWarning" style="display: none; margin-bottom: 14px; background: #fffbeb; border: 1px solid #fcd34d; color: #92400e; border-radius: 8px; padding: 10px 12px; font-size: 12px; line-height: 1.45;">
-        <i class="fa-solid fa-triangle-exclamation" style="margin-right: 4px;"></i>
-        <strong>Notice:</strong> This establishment currently has an active <span id="ftCurrentPlanName"></span> plan. Saving a Free Tier duration will switch it to the Free Tier for the configured period.
-      </div>
-      <form id="freeTierDurationForm" method="post" action="" style="display: flex; flex-direction: column; gap: 14px;">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-
+<div id="freeTierDurationModal" class="zf-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="ftModalTitle">
+  <div class="zf-modal-dialog" style="max-width: 500px;">
+    <div class="zf-modal-header">
+      <div class="sa-modal-head-left">
+        <span class="sa-modal-badge-icon"><i class="fa-regular fa-clock"></i></span>
         <div>
-          <label style="display:block; font-size:0.78rem; font-weight:700; color:var(--text-muted); margin-bottom:6px;">Quick Presets</label>
-          <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            <button type="button" class="btn btn-ghost btn-sm ft-preset-btn" data-val="7" data-unit="days">7 Days</button>
-            <button type="button" class="btn btn-ghost btn-sm ft-preset-btn" data-val="14" data-unit="days">14 Days</button>
-            <button type="button" class="btn btn-ghost btn-sm ft-preset-btn" data-val="2" data-unit="weeks">2 Weeks</button>
-            <button type="button" class="btn btn-ghost btn-sm ft-preset-btn" data-val="1" data-unit="months">1 Month</button>
-            <button type="button" class="btn btn-ghost btn-sm ft-preset-btn" data-val="3" data-unit="months">3 Months</button>
-          </div>
+          <h3 class="zf-modal-title" id="ftModalTitle" style="color: var(--text, #0f172a);">Free Tier Duration Limit</h3>
+          <div id="ftModalZooSubtitle" class="sa-modal-sub"></div>
+        </div>
+      </div>
+      <button type="button" class="zf-modal-close" onclick="closeFreeTierModal()" aria-label="Close">&times;</button>
+    </div>
+
+    <form id="freeTierDurationForm" method="post" action="" style="display:flex; flex-direction:column; min-height:0; flex:1; overflow:hidden;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+      <div class="zf-modal-body" style="padding: 18px 20px;">
+        <div id="ftPaidPlanWarning" style="display: none; margin-bottom: 14px; background: #fffbeb; border: 1px solid #fcd34d; color: #92400e; border-radius: 10px; padding: 10px 14px; font-size: 12.5px; line-height: 1.45;">
+          <i class="fa-solid fa-triangle-exclamation" style="margin-right: 6px;"></i>
+          <strong>Notice:</strong> This establishment currently has an active <span id="ftCurrentPlanName"></span> plan. Saving a Free Tier duration will switch it to the Free Tier for the configured period.
         </div>
 
-        <div class="form-grid-2">
-          <div>
-            <label for="ftDurationValue" style="display:block; font-size:0.78rem; font-weight:700; color:var(--text-muted); margin-bottom:4px;">Duration</label>
-            <input type="number" id="ftDurationValue" name="duration_value" min="1" max="3650" value="14" required style="width:100%;">
+        <div class="sa-modal-section">
+          <div class="sa-modal-section-title"><i class="fa-solid fa-hourglass-half"></i> Trial / Free Tier Period</div>
+
+          <div style="margin-bottom: 12px;">
+            <span class="sa-modal-label">Quick Presets</span>
+            <div class="sa-preset-row" style="margin-top:0;">
+              <button type="button" class="sa-preset-chip ft-preset-btn" data-val="7" data-unit="days">7 Days</button>
+              <button type="button" class="sa-preset-chip ft-preset-btn" data-val="14" data-unit="days">14 Days</button>
+              <button type="button" class="sa-preset-chip ft-preset-btn" data-val="2" data-unit="weeks">2 Weeks</button>
+              <button type="button" class="sa-preset-chip ft-preset-btn" data-val="1" data-unit="months">1 Month</button>
+              <button type="button" class="sa-preset-chip ft-preset-btn" data-val="3" data-unit="months">3 Months</button>
+            </div>
           </div>
+
+          <div class="form-grid-2" style="gap: 12px; margin-bottom: 12px;">
+            <div>
+              <label class="sa-modal-label" for="ftDurationValue">Duration</label>
+              <input type="number" id="ftDurationValue" name="duration_value" class="zf-control" min="1" max="3650" value="14" required>
+            </div>
+            <div>
+              <label class="sa-modal-label" for="ftDurationUnit">Unit</label>
+              <select id="ftDurationUnit" name="duration_unit" class="zf-control" required>
+                <option value="days" selected>Days</option>
+                <option value="weeks">Weeks</option>
+                <option value="months">Months</option>
+              </select>
+            </div>
+          </div>
+
           <div>
-            <label for="ftDurationUnit" style="display:block; font-size:0.78rem; font-weight:700; color:var(--text-muted); margin-bottom:4px;">Unit</label>
-            <select id="ftDurationUnit" name="duration_unit" required style="width:100%;">
-              <option value="days" selected>Days</option>
-              <option value="weeks">Weeks</option>
-              <option value="months">Months</option>
+            <label class="sa-modal-label" for="ftApplyFrom">Calculate Expiration From</label>
+            <select id="ftApplyFrom" name="apply_from" class="zf-control">
+              <option value="today" selected>From Today (Restart limit from today)</option>
+              <option value="extend">Extend Current End Date</option>
+              <option value="start">From Subscription Start Date</option>
             </select>
           </div>
         </div>
 
-        <div>
-          <label for="ftApplyFrom" style="display:block; font-size:0.78rem; font-weight:700; color:var(--text-muted); margin-bottom:4px;">Calculate Expiration From</label>
-          <select id="ftApplyFrom" name="apply_from" style="width:100%;">
-            <option value="today" selected>From Today (Restart limit from today)</option>
-            <option value="extend">Extend Current End Date</option>
-            <option value="start">From Subscription Start Date</option>
-          </select>
+        <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:10px; padding:11px 14px; font-size:13px; color:#166534; display:flex; align-items:center; gap:8px;">
+          <i class="fa-regular fa-calendar-check"></i>
+          <span><strong>Estimated Expiration:</strong> <span id="ftEndDatePreview">—</span></span>
         </div>
+      </div>
 
-        <div style="background:#f8fafc; border:1px solid var(--border-light); border-radius:8px; padding:10px 12px; font-size:12.5px; color:var(--text);">
-          <strong>Estimated Expiration:</strong> <span id="ftEndDatePreview">—</span>
-        </div>
-
-        <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:4px;">
-          <button class="btn btn-ghost" type="button" onclick="closeFreeTierModal()">Cancel</button>
-          <button class="btn btn-primary" type="submit"><i class="fa-solid fa-floppy-disk"></i> Save Free Tier Limit</button>
-        </div>
-      </form>
-    </div>
+      <div class="zf-modal-footer">
+        <button class="btn btn-ghost" type="button" onclick="closeFreeTierModal()">Cancel</button>
+        <button class="btn btn-primary" type="submit"><i class="fa-solid fa-floppy-disk"></i> Save Free Tier Limit</button>
+      </div>
+    </form>
   </div>
 </div>
 
@@ -290,12 +300,12 @@
     }
 
     updateFreeTierPreview();
-    modal.style.display = 'flex';
+    modal.classList.add('open');
   };
 
   window.closeFreeTierModal = function() {
     var modal = document.getElementById('freeTierDurationModal');
-    if (modal) modal.style.display = 'none';
+    if (modal) modal.classList.remove('open');
   };
 
   document.addEventListener('click', function(e) {
