@@ -2782,15 +2782,18 @@
         if (yearlyBtn) yearlyBtn.classList.toggle('active', isYearly);
 
         document.querySelectorAll('.plan-price-display').forEach(function(el) {
-            el.textContent = isYearly ? (el.getAttribute('data-yearly') || el.textContent) : (el.getAttribute('data-monthly') || el.textContent);
+            var val = isYearly ? el.getAttribute('data-yearly') : el.getAttribute('data-monthly');
+            if (val !== null) el.textContent = val;
         });
 
         document.querySelectorAll('.plan-period-display').forEach(function(el) {
-            el.textContent = isYearly ? (el.getAttribute('data-yearly') || '/ year') : (el.getAttribute('data-monthly') || '/ month');
+            var val = isYearly ? el.getAttribute('data-yearly') : el.getAttribute('data-monthly');
+            el.textContent = (val !== null) ? val : (isYearly ? '/ year' : '/ month');
         });
 
         document.querySelectorAll('.plan-note-display').forEach(function(el) {
-            el.textContent = isYearly ? (el.getAttribute('data-yearly') || '') : (el.getAttribute('data-monthly') || '');
+            var val = isYearly ? el.getAttribute('data-yearly') : el.getAttribute('data-monthly');
+            el.textContent = (val !== null) ? val : '';
         });
 
         document.querySelectorAll('.plan-btn-display').forEach(function(el) {

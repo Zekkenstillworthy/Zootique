@@ -17,8 +17,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from flask import flash, redirect, url_for
-from services.subscription_catalog import TIER_METADATA, tier_label
-from services.subscription_catalog import plan_context
+from services.subscription_catalog import TIER_METADATA, plan_context, resolve_tier_level, tier_label
 
 if TYPE_CHECKING:
     from models import Zoo
@@ -83,7 +82,7 @@ def get_zoo_subscription_tier(zoo: "Zoo | None") -> int:
     sub = get_zoo_active_subscription(zoo)
     if sub is None:
         return -1
-    return int(getattr(sub.plan, "tier_level", 1) or 1)
+    return resolve_tier_level(getattr(sub.plan, "tier_level", None), default=1)
 
 
 def can_edit_feature(zoo: "Zoo | None", feature_name: str) -> bool:

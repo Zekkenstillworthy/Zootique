@@ -288,7 +288,7 @@ def create_app() -> Flask:
                 from models import SubscriptionPlan
                 from services.subscription_catalog import get_landing_pricing_tiers
                 subscription_plans = SubscriptionPlan.query.filter_by(is_active=True).order_by(SubscriptionPlan.tier_level.asc(), SubscriptionPlan.price.asc()).all()
-                pricing_tiers = get_landing_pricing_tiers()
+                pricing_tiers = get_landing_pricing_tiers(subscription_plans)
             except Exception:
                 subscription_plans = []
                 pricing_tiers = []

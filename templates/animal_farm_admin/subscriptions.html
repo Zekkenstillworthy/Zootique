@@ -182,7 +182,7 @@
         {% for plan in plans %}
           {% set is_current = (subscription and subscription.status == 'active' and subscription.plan_id == plan.id) %}
           {% set is_pending_this = (subscription and subscription.status == 'pending' and subscription.plan_id == plan.id) %}
-          {% set curr_tier = (subscription.plan.tier_level or 1) if subscription and subscription.status == 'active' else 0 %}
+          {% set curr_tier = (subscription.plan.tier_level if subscription.plan.tier_level is not none else 1) if subscription and subscription.status == 'active' else 0 %}
           {% set curr_price = (subscription.plan.price or 0) if subscription and subscription.status == 'active' else 0 %}
           {% set is_downgrade = (subscription and subscription.status == 'active' and plan.tier_level < curr_tier) %}
           

@@ -72,7 +72,7 @@ from services import (
 
 from services.auth_guard import require_role_guard
 
-from services.subscription_catalog import infer_tier_level, plan_context, sort_plans, tier_label
+from services.subscription_catalog import infer_tier_level, plan_context, resolve_tier_level, sort_plans, tier_label
 from services.facility_scope import assigned_facility_ids
 
 from services.registration_notifications import (
@@ -1388,7 +1388,7 @@ def _build_subscription_management_context(edit_plan_id: str | None = None):
             'zoo_name': s.zoo.name,
             'plan_id': s.plan.id,
             'plan_name': s.plan.name,
-            'tier_level': int(s.plan.tier_level or 1),
+            'tier_level': resolve_tier_level(s.plan.tier_level, default=1),
             'tier_label': tier_label(s.plan.tier_level),
             'status': status_label,
             'start_date': s.start_date.date().isoformat(),

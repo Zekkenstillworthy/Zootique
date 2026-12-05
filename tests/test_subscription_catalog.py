@@ -6,10 +6,16 @@ from services.subscription_catalog import (
     get_landing_pricing_tiers,
     infer_tier_level,
     plan_context,
+    resolve_tier_level,
     sort_plans,
     tier_label,
 )
-from services.subscription_guard import can_edit_feature, feature_required_tier, limit_allows
+from services.subscription_guard import (
+    can_edit_feature,
+    feature_required_tier,
+    get_zoo_subscription_tier,
+    limit_allows,
+)
 
 
 class SubscriptionCatalogTestCase(unittest.TestCase):
@@ -76,6 +82,49 @@ class SubscriptionCatalogTestCase(unittest.TestCase):
         self.assertEqual(pro_tier["yearly_price_formatted"], "4,999")
         self.assertEqual(pro_tier["monthly_plan_id"], 2)
         self.assertEqual(pro_tier["yearly_plan_id"], 3)
+
+    def test_free_tier_zero_is_preserved_and_not_paired_with_standard_yearly(self):
+        sample_plans = [
+            SimpleNamespace(id=12, name="Free Trial", tier_level=0, price=0, duration="monthly", features="Basic access", limits='{"staff_accounts":2}', is_active=True),
+            SimpleNamespace(id=2, name="Standard", tier_level=1, price=299, duration="monthly", features="Standard feature", limits='{"staff_accounts":3}', is_active=True),
+            SimpleNamespace(id=9, name="Standard Yearly", tier_level=1, price=2870, duration="yearly", features="Standard feature", limits='{"staff_accounts":3}', is_active=True),
+            SimpleNamespace(id=3, name="Pro", tier_level=2, price=499, duration="monthly", features="Pro feature", limits='{"staff_accounts":-1}', is_active=True),
+            SimpleNamespace(id=8, name="Pro Yearly", tier_level=2, price=4999, duration="yearly", features="Pro feature", limits='{"staff_accounts":-1}', is_active=True),
+        ]
+        tiers = get_landing_pricing_tiers(sample_plans)
+
+        self.assertEqual([t["tier_level"] for t in tiers], [0, 1, 2])
+
+        free_tier = tiers[0]
+        self.assertEqual(free_tier["tier_name"], "Free")
+        self.assertEqual(free_tier["monthly_price_formatted"], "0")
+        self.assertEqual(free_tier["yearly_price_formatted"], "0")
+        self.assertEqual(free_tier["yearly_savings_pct"], 0)
+        self.assertEqual(free_tier["monthly_plan_id"], 12)
+        self.assertIsNone(free_tier["yearly_plan_id"])
+        self.assertFalse(free_tier["is_popular"])
+        self.assertEqual(free_tier["cta_label"], "Start with Free Trial")
+
+        standard_tier = tiers[1]
+        self.assertEqual(standard_tier["tier_name"], "Standard")
+        self.assertEqual(standard_tier["monthly_price_formatted"], "299")
+        self.assertEqual(standard_tier["yearly_price_formatted"], "2,870")
+        self.assertEqual(standard_tier["monthly_plan_id"], 2)
+        self.assertEqual(standard_tier["yearly_plan_id"], 9)
+        self.assertTrue(standard_tier["is_popular"])
+        self.assertEqual(standard_tier["cta_label"], "Start with Standard")
+
+    def test_resolve_tier_level_and_guard_preserve_zero(self):
+        self.assertEqual(resolve_tier_level(0), 0)
+        self.assertEqual(resolve_tier_level("0"), 0)
+        self.assertEqual(resolve_tier_level(None), 1)
+        ctx = plan_context(SimpleNamespace(id=12, name="Free Trial", tier_level=0, price=0, duration="monthly", duration_months=1, features="", is_active=True))
+        self.assertEqual(ctx["tier_level"], 0)
+
+        zoo = SimpleNamespace(id=1)
+        fake_sub = SimpleNamespace(plan=SimpleNamespace(tier_level=0))
+        with patch("services.subscription_guard.get_zoo_active_subscription", return_value=fake_sub):
+            self.assertEqual(get_zoo_subscription_tier(zoo), 0)
 
 
 if __name__ == "__main__":

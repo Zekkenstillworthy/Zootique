@@ -49,8 +49,7 @@ from services import (
 )
 from services.subscription_guard import FEATURE_TIERS
 from services.subscription_guard import feature_limit, limit_allows, feature_required_tier
-from services.subscription_catalog import sort_plans
-from services.subscription_catalog import plan_context
+from services.subscription_catalog import plan_context, resolve_tier_level, sort_plans
 from services.service_catalog import (
     PROMOTION_CATEGORIES,
     PROMOTION_CATEGORY_VALUES,
@@ -358,8 +357,8 @@ def self_subscribe():
             if existing.plan_id == plan.id:
                 flash('This plan is already active for your zoo.', 'error')
                 return redirect(url_for('animal_farm_admin.subscriptions'))
-            current_tier = int(existing.plan.tier_level or 1)
-            requested_tier = int(plan.tier_level or 1)
+            current_tier = resolve_tier_level(existing.plan.tier_level, default=1)
+            requested_tier = resolve_tier_level(plan.tier_level, default=1)
             if requested_tier < current_tier:
                 flash('Downgrades are not supported while your current subscription is active.', 'error')
                 return redirect(url_for('animal_farm_admin.subscriptions'))
