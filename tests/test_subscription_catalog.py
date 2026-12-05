@@ -1,6 +1,7 @@
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from services.subscription_catalog import (
     get_landing_pricing_tiers,
@@ -15,6 +16,11 @@ from services.subscription_guard import (
     feature_required_tier,
     get_zoo_subscription_tier,
     limit_allows,
+)
+from services.subscription_service import (
+    SubscriptionValidationError,
+    _duration_to_timedelta,
+    set_zoo_free_tier_duration,
 )
 
 
@@ -151,6 +157,58 @@ class SubscriptionCatalogTestCase(unittest.TestCase):
         fake_sub = SimpleNamespace(plan=SimpleNamespace(tier_level=0))
         with patch("services.subscription_guard.get_zoo_active_subscription", return_value=fake_sub):
             self.assertEqual(get_zoo_subscription_tier(zoo), 0)
+
+    def test_duration_to_timedelta_supports_days_weeks_months(self):
+        self.assertEqual(_duration_to_timedelta(5, "days"), timedelta(days=5))
+        self.assertEqual(_duration_to_timedelta(2, "weeks"), timedelta(days=14))
+        self.assertEqual(_duration_to_timedelta(3, "months"), timedelta(days=90))
+        with self.assertRaises(SubscriptionValidationError):
+            _duration_to_timedelta(1, "years")
+
+    def test_set_zoo_free_tier_duration_updates_existing_free_subscription(self):
+        free_plan = SimpleNamespace(id=12, tier_level=0, is_active=True)
+        now = datetime(2026, 12, 5, 12, 0, 0)
+        existing_free = SimpleNamespace(
+            id=101,
+            zoo_id=29,
+            plan_id=12,
+            plan=free_plan,
+            start_date=datetime(2026, 12, 1, 12, 0, 0),
+            end_date=datetime(2026, 12, 10, 12, 0, 0),
+            status="active",
+        )
+        paid_sub = SimpleNamespace(
+            id=99,
+            zoo_id=29,
+            plan_id=3,
+            plan=SimpleNamespace(id=3, tier_level=2),
+            start_date=datetime(2026, 11, 1, 12, 0, 0),
+            end_date=datetime(2026, 12, 15, 12, 0, 0),
+            status="active",
+        )
+
+        mock_query = MagicMock()
+        mock_query.filter_by.return_value.order_by.return_value.all.return_value = [existing_free, paid_sub]
+
+        with patch("services.subscription_service.ZooSubscription") as mock_sub_cls, \
+             patch("services.subscription_service.db") as mock_db, \
+             patch("services.subscription_service.datetime") as mock_dt:
+            mock_sub_cls.query = mock_query
+            mock_dt.utcnow.return_value = now
+
+            result = set_zoo_free_tier_duration(
+                zoo_id=29,
+                duration_value=2,
+                duration_unit="weeks",
+                apply_from="extend",
+                free_plan=free_plan,
+            )
+
+        self.assertIs(result, existing_free)
+        self.assertEqual(existing_free.end_date, datetime(2026, 12, 24, 12, 0, 0))
+        self.assertEqual(existing_free.status, "active")
+        self.assertEqual(paid_sub.status, "expired")
+        mock_db.session.commit.assert_called_once()
 
 
 if __name__ == "__main__":

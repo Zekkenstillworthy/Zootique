@@ -76,9 +76,17 @@
         </thead>
         <tbody>
           {% for sub in subscriptions %}
-          <tr data-zoo-row data-zoo-name="{{ sub.zoo_name|lower }}" data-plan-name="{{ sub.plan_name|lower }}" data-status="{{ sub.status|upper }}">
-            <td class="fw-600">{{ sub.zoo_name }}</td>
-            <td style="font-weight:700;">{{ sub.plan_name }}<div style="font-size:11px;color:var(--text-muted);">{{ sub.tier_label }}</div></td>
+          <tr data-zoo-row data-zoo-name="{{ sub.zoo_name|lower }}" data-admin-email="{{ (sub.admin_email or '')|lower }}" data-plan-name="{{ sub.plan_name|lower }}" data-status="{{ sub.status|upper }}">
+            <td class="fw-600">
+              <div>{{ sub.zoo_name }}</div>
+              {% if sub.admin_email %}
+              <div style="font-size:11px; color:var(--text-muted); font-weight:500;">{{ sub.admin_email }}</div>
+              {% endif %}
+            </td>
+            <td style="font-weight:700;">
+              <div>{{ sub.plan_name }}</div>
+              <div style="font-size:11px; color:var(--text-muted);">{{ sub.tier_label }}{% if sub.remaining_label %} · {{ sub.remaining_label }}{% endif %}</div>
+            </td>
             <td>
               {% if sub.status == 'Active' %}
               <span class="sa-pill sa-pill--ok">ACTIVE</span>
@@ -93,18 +101,32 @@
             <td style="text-align:right; font-weight:800; color:var(--primary);">&#8369;{{ "{:,.2f}".format(sub.latest_payment_amount or 0) }}</td>
             <td style="text-align:right;">
               <div style="display:flex; gap:8px; justify-content:flex-end; align-items:center; flex-wrap:wrap;">
-                {% if sub.status == 'Pending' %}
+                <button
+                  class="btn btn-ghost btn-sm btn-open-free-tier-modal"
+                  type="button"
+                  data-zoo-id="{{ sub.zoo_id }}"
+                  data-zoo-name="{{ sub.zoo_name }}"
+                  data-admin-email="{{ sub.admin_email or '' }}"
+                  data-plan-name="{{ sub.plan_name }}"
+                  data-tier-level="{{ sub.tier_level }}"
+                  data-status="{{ sub.status }}"
+                  data-start-date="{{ sub.start_date }}"
+                  data-end-date="{{ sub.end_date }}"
+                  data-action="{{ url_for('zootique_admin.update_zoo_free_tier_duration', zoo_id=sub.zoo_id) }}"
+                  {% if not has_free_plan %}disabled title="Create a Free Tier plan first"{% endif %}
+                  style="color:var(--primary);">
+                  <i class="fa-regular fa-clock"></i> {{ 'Edit Free Tier' if sub.is_free_tier else 'Free Tier Limit' }}
+                </button>
+                {% if sub.subscription_id and sub.status == 'Pending' %}
                   <form method="post" action="{{ url_for('zootique_admin.cancel_subscription', subscription_id=sub.subscription_id) }}" style="display:inline;" onsubmit="return confirm('Reject and cancel this subscription request?');">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button class="btn btn-ghost btn-sm" type="submit" style="color:var(--danger);"><i class="fa-solid fa-xmark"></i> Reject</button>
                   </form>
-                {% elif sub.status == 'Active' %}
+                {% elif sub.subscription_id and sub.status == 'Active' %}
                   <form method="post" action="{{ url_for('zootique_admin.cancel_subscription', subscription_id=sub.subscription_id) }}" style="display:inline;" onsubmit="return confirm('Cancel this subscription?');">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button class="btn btn-ghost btn-sm" type="submit" style="color:var(--danger);"><i class="fa-solid fa-xmark"></i> Cancel</button>
                   </form>
-                {% else %}
-                  <span style="font-size:12px; color:var(--text-muted); font-weight:600;">—</span>
                 {% endif %}
               </div>
             </td>
@@ -123,9 +145,193 @@
   </div>
 </div>
 
+<!-- Per-Zoo Free Tier Duration Modal -->
+<div id="freeTierDurationModal" style="display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.65); backdrop-filter: blur(4px); z-index: 2000; align-items: center; justify-content: center; padding: 1.5rem; overflow-y: auto;">
+  <div class="card-panel" style="width: 100%; max-width: 480px; margin: auto; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.2); border-radius: var(--border-radius, 12px); overflow: hidden;">
+    <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; padding: 1rem 1.5rem; border-bottom: 1px solid var(--border-light, #e2e8f0);">
+      <div>
+        <h2 style="margin: 0; font-size: 1.05rem; font-weight: 800;">Free Tier Duration Limit</h2>
+        <div id="ftModalZooSubtitle" style="font-size: 12px; color: var(--text-muted); margin-top: 2px;"></div>
+      </div>
+      <button type="button" onclick="closeFreeTierModal()" style="background: none; border: none; font-size: 1.4rem; line-height: 1; color: var(--text-muted); cursor: pointer; padding: 0;">&times;</button>
+    </div>
+    <div class="card-body" style="padding: 1.25rem 1.5rem;">
+      <div id="ftPaidPlanWarning" style="display: none; margin-bottom: 14px; background: #fffbeb; border: 1px solid #fcd34d; color: #92400e; border-radius: 8px; padding: 10px 12px; font-size: 12px; line-height: 1.45;">
+        <i class="fa-solid fa-triangle-exclamation" style="margin-right: 4px;"></i>
+        <strong>Notice:</strong> This establishment currently has an active <span id="ftCurrentPlanName"></span> plan. Saving a Free Tier duration will switch it to the Free Tier for the configured period.
+      </div>
+      <form id="freeTierDurationForm" method="post" action="" style="display: flex; flex-direction: column; gap: 14px;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div>
+          <label style="display:block; font-size:0.78rem; font-weight:700; color:var(--text-muted); margin-bottom:6px;">Quick Presets</label>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-ghost btn-sm ft-preset-btn" data-val="7" data-unit="days">7 Days</button>
+            <button type="button" class="btn btn-ghost btn-sm ft-preset-btn" data-val="14" data-unit="days">14 Days</button>
+            <button type="button" class="btn btn-ghost btn-sm ft-preset-btn" data-val="2" data-unit="weeks">2 Weeks</button>
+            <button type="button" class="btn btn-ghost btn-sm ft-preset-btn" data-val="1" data-unit="months">1 Month</button>
+            <button type="button" class="btn btn-ghost btn-sm ft-preset-btn" data-val="3" data-unit="months">3 Months</button>
+          </div>
+        </div>
+
+        <div class="form-grid-2">
+          <div>
+            <label for="ftDurationValue" style="display:block; font-size:0.78rem; font-weight:700; color:var(--text-muted); margin-bottom:4px;">Duration</label>
+            <input type="number" id="ftDurationValue" name="duration_value" min="1" max="3650" value="14" required style="width:100%;">
+          </div>
+          <div>
+            <label for="ftDurationUnit" style="display:block; font-size:0.78rem; font-weight:700; color:var(--text-muted); margin-bottom:4px;">Unit</label>
+            <select id="ftDurationUnit" name="duration_unit" required style="width:100%;">
+              <option value="days" selected>Days</option>
+              <option value="weeks">Weeks</option>
+              <option value="months">Months</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label for="ftApplyFrom" style="display:block; font-size:0.78rem; font-weight:700; color:var(--text-muted); margin-bottom:4px;">Calculate Expiration From</label>
+          <select id="ftApplyFrom" name="apply_from" style="width:100%;">
+            <option value="today" selected>From Today (Restart limit from today)</option>
+            <option value="extend">Extend Current End Date</option>
+            <option value="start">From Subscription Start Date</option>
+          </select>
+        </div>
+
+        <div style="background:#f8fafc; border:1px solid var(--border-light); border-radius:8px; padding:10px 12px; font-size:12.5px; color:var(--text);">
+          <strong>Estimated Expiration:</strong> <span id="ftEndDatePreview">—</span>
+        </div>
+
+        <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:4px;">
+          <button class="btn btn-ghost" type="button" onclick="closeFreeTierModal()">Cancel</button>
+          <button class="btn btn-primary" type="submit"><i class="fa-solid fa-floppy-disk"></i> Save Free Tier Limit</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
 <script>
 (function() {
+  function initFreeTierModal() {
+    var modal = document.getElementById('freeTierDurationModal');
+    if (modal && modal.parentElement !== document.body) {
+      document.body.appendChild(modal);
+    }
+  }
+
+  var ftState = { startDate: '', endDate: '' };
+
+  function parseIsoDate(raw) {
+    if (!raw || raw === '—') return null;
+    var parts = raw.split('-');
+    if (parts.length !== 3) return null;
+    return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+  }
+
+  function updateFreeTierPreview() {
+    var valInput = document.getElementById('ftDurationValue');
+    var unitSelect = document.getElementById('ftDurationUnit');
+    var applySelect = document.getElementById('ftApplyFrom');
+    var previewEl = document.getElementById('ftEndDatePreview');
+    if (!valInput || !unitSelect || !applySelect || !previewEl) return;
+
+    var count = Math.max(1, parseInt(valInput.value || '1', 10) || 1);
+    var unit = unitSelect.value;
+    var mode = applySelect.value;
+    var today = new Date();
+    today = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+
+    var base = today;
+    if (mode === 'extend') {
+      var parsedEnd = parseIsoDate(ftState.endDate);
+      if (parsedEnd && parsedEnd > today) base = parsedEnd;
+    } else if (mode === 'start') {
+      var parsedStart = parseIsoDate(ftState.startDate);
+      if (parsedStart) base = parsedStart;
+    }
+
+    var addDays = unit === 'days' ? count : (unit === 'weeks' ? count * 7 : count * 30);
+    var target = new Date(base.getTime());
+    target.setDate(target.getDate() + addDays);
+
+    previewEl.textContent = target.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+  }
+
+  window.openFreeTierModal = function(btn) {
+    initFreeTierModal();
+    var modal = document.getElementById('freeTierDurationModal');
+    var form = document.getElementById('freeTierDurationForm');
+    var subtitle = document.getElementById('ftModalZooSubtitle');
+    var warning = document.getElementById('ftPaidPlanWarning');
+    var currentPlanSpan = document.getElementById('ftCurrentPlanName');
+    if (!modal || !form) return;
+
+    var zooName = btn.getAttribute('data-zoo-name') || '';
+    var adminEmail = btn.getAttribute('data-admin-email') || '';
+    var planName = btn.getAttribute('data-plan-name') || '';
+    var tierLevel = parseInt(btn.getAttribute('data-tier-level') || '0', 10);
+    var status = btn.getAttribute('data-status') || '';
+
+    ftState.startDate = btn.getAttribute('data-start-date') || '';
+    ftState.endDate = btn.getAttribute('data-end-date') || '';
+
+    form.setAttribute('action', btn.getAttribute('data-action') || '');
+    if (subtitle) {
+      subtitle.textContent = adminEmail ? (zooName + ' · ' + adminEmail) : zooName;
+    }
+    if (warning && currentPlanSpan) {
+      if (status === 'Active' && tierLevel > 0) {
+        currentPlanSpan.textContent = planName;
+        warning.style.display = 'block';
+      } else {
+        warning.style.display = 'none';
+      }
+    }
+
+    updateFreeTierPreview();
+    modal.style.display = 'flex';
+  };
+
+  window.closeFreeTierModal = function() {
+    var modal = document.getElementById('freeTierDurationModal');
+    if (modal) modal.style.display = 'none';
+  };
+
+  document.addEventListener('click', function(e) {
+    var openBtn = e.target.closest('.btn-open-free-tier-modal');
+    if (openBtn) {
+      e.preventDefault();
+      window.openFreeTierModal(openBtn);
+      return;
+    }
+    var presetBtn = e.target.closest('.ft-preset-btn');
+    if (presetBtn) {
+      e.preventDefault();
+      var valEl = document.getElementById('ftDurationValue');
+      var unitEl = document.getElementById('ftDurationUnit');
+      if (valEl) valEl.value = presetBtn.getAttribute('data-val') || '14';
+      if (unitEl) unitEl.value = presetBtn.getAttribute('data-unit') || 'days';
+      updateFreeTierPreview();
+      return;
+    }
+    var modal = document.getElementById('freeTierDurationModal');
+    if (modal && e.target === modal) {
+      window.closeFreeTierModal();
+    }
+  });
+
+  ['ftDurationValue', 'ftDurationUnit', 'ftApplyFrom'].forEach(function(id) {
+    document.addEventListener('input', function(e) {
+      if (e.target && e.target.id === id) updateFreeTierPreview();
+    });
+    document.addEventListener('change', function(e) {
+      if (e.target && e.target.id === id) updateFreeTierPreview();
+    });
+  });
+
   function initZooDirectorySearch() {
+    initFreeTierModal();
     var searchInput = document.getElementById('zoo-search-input');
     var statusFilter = document.getElementById('zoo-status-filter');
     var tableBody = document.querySelector('#zoo-directory-table tbody');
@@ -140,10 +346,11 @@
 
       rows.forEach(function(row) {
         var name = (row.getAttribute('data-zoo-name') || '').toLowerCase();
+        var adminEmail = (row.getAttribute('data-admin-email') || '').toLowerCase();
         var plan = (row.getAttribute('data-plan-name') || '').toLowerCase();
         var rowStatus = (row.getAttribute('data-status') || '').toUpperCase();
 
-        var matchesQuery = !q || name.indexOf(q) !== -1 || plan.indexOf(q) !== -1;
+        var matchesQuery = !q || name.indexOf(q) !== -1 || adminEmail.indexOf(q) !== -1 || plan.indexOf(q) !== -1;
         var matchesStatus = !status || rowStatus === status;
 
         if (matchesQuery && matchesStatus) {

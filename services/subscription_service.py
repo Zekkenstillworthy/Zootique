@@ -4,6 +4,7 @@ import secrets
 from datetime import datetime, timedelta
 
 from models import SubscriptionPayment, SubscriptionPlan, ZooSubscription, db
+from services.subscription_catalog import resolve_tier_level
 
 
 class SubscriptionServiceError(Exception):
@@ -16,6 +17,17 @@ class SubscriptionValidationError(SubscriptionServiceError):
 
 def _months_to_duration(months: int) -> timedelta:
     return timedelta(days=30 * months)
+
+
+def _duration_to_timedelta(duration_value: int, duration_unit: str) -> timedelta:
+    unit = (duration_unit or "").strip().lower()
+    if unit in {"day", "days"}:
+        return timedelta(days=duration_value)
+    if unit in {"week", "weeks"}:
+        return timedelta(weeks=duration_value)
+    if unit in {"month", "months"}:
+        return _months_to_duration(duration_value)
+    raise SubscriptionValidationError("Duration unit must be days, weeks, or months.")
 
 
 def _new_subscription_reference(prefix: str, subscription_id: int) -> str:
@@ -211,3 +223,104 @@ def approve_pending_subscription(*, subscription: ZooSubscription) -> tuple[ZooS
     db.session.add(payment)
     db.session.commit()
     return subscription, payment
+
+
+def set_zoo_free_tier_duration(
+    *,
+    zoo_id: int,
+    duration_value: int,
+    duration_unit: str,
+    apply_from: str = "today",
+    free_plan: SubscriptionPlan | None = None,
+) -> ZooSubscription:
+    """Assign or update a specific Zoo Admin's Free Tier duration in days, weeks, or months."""
+    try:
+        value = int(duration_value)
+    except (TypeError, ValueError) as exc:
+        raise SubscriptionValidationError("Duration must be a whole number.") from exc
+    if value < 1 or value > 3650:
+        raise SubscriptionValidationError("Duration must be between 1 and 3,650.")
+
+    unit = (duration_unit or "").strip().lower()
+    if unit not in {"days", "weeks", "months", "day", "week", "month"}:
+        raise SubscriptionValidationError("Duration unit must be Days, Weeks, or Months.")
+
+    mode = (apply_from or "today").strip().lower()
+    if mode not in {"today", "extend", "start"}:
+        mode = "today"
+
+    if free_plan is None:
+        free_plan = (
+            SubscriptionPlan.query
+            .filter_by(tier_level=0)
+            .order_by(SubscriptionPlan.is_active.desc(), SubscriptionPlan.id.asc())
+            .first()
+        )
+    if not free_plan:
+        raise SubscriptionValidationError("No Free Tier plan is configured. Create a Free Tier plan first.")
+
+    now = datetime.utcnow()
+    delta = _duration_to_timedelta(value, unit)
+
+    existing_subs = (
+        ZooSubscription.query
+        .filter_by(zoo_id=zoo_id)
+        .order_by(ZooSubscription.end_date.desc(), ZooSubscription.id.desc())
+        .all()
+    )
+    free_sub = next(
+        (sub for sub in existing_subs if sub.plan and resolve_tier_level(sub.plan.tier_level, 1) == 0),
+        None,
+    )
+
+    if free_sub is not None:
+        if mode == "extend":
+            base_dt = free_sub.end_date if (free_sub.end_date and free_sub.end_date > now) else now
+        elif mode == "start":
+            base_dt = free_sub.start_date or now
+        else:
+            base_dt = now
+            free_sub.start_date = now
+
+        new_end = base_dt + delta
+        free_sub.plan_id = free_plan.id
+        free_sub.end_date = new_end
+        free_sub.status = "active" if new_end >= now else "expired"
+        target_sub = free_sub
+    else:
+        base_dt = now
+        if mode == "extend" and existing_subs:
+            latest_end = existing_subs[0].end_date
+            if latest_end and latest_end > now:
+                base_dt = latest_end
+        new_end = base_dt + delta
+        target_sub = ZooSubscription(
+            zoo_id=zoo_id,
+            plan_id=free_plan.id,
+            start_date=now,
+            end_date=new_end,
+            status="active" if new_end >= now else "expired",
+        )
+        db.session.add(target_sub)
+        db.session.flush()
+
+        payment = SubscriptionPayment(
+            subscription_id=target_sub.id,
+            amount=0.0,
+            paid_at=now,
+            period_start=now,
+            period_end=new_end,
+            reference=_new_subscription_reference("FREE", target_sub.id),
+            payment_method="Super Admin Free Tier Limit",
+            status="paid",
+        )
+        db.session.add(payment)
+
+    for sub in existing_subs:
+        if sub.id != target_sub.id and sub.status in {"active", "pending"}:
+            sub.status = "expired"
+            if sub.end_date and sub.end_date > now:
+                sub.end_date = now
+
+    db.session.commit()
+    return target_sub

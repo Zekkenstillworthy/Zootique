@@ -230,10 +230,15 @@ def subscriptions():
         .all()
     )
 
+    days_remaining = None
+    if subscription and subscription.end_date:
+        days_remaining = max(0, (subscription.end_date.date() - datetime.utcnow().date()).days)
+
     return render_template(
         'animal_farm_admin/subscriptions.html',
         zoo=zoo,
         subscription=subscription,
+        days_remaining=days_remaining,
         plans=plans,
         payments=payments,
         plan_contexts={plan.id: plan_context(plan) for plan in plans},

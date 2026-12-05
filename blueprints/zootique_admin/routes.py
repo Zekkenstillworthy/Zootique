@@ -8,8 +8,6 @@ import json
 
 import hashlib
 
-import json
-
 from datetime import datetime, timedelta
 
 from flask import Blueprint, current_app, render_template, redirect, url_for, request, flash, session, send_file, abort
@@ -67,6 +65,8 @@ from services import (
     renew_zoo_subscription,
 
     approve_pending_subscription,
+
+    set_zoo_free_tier_duration,
 
 )
 
@@ -1321,18 +1321,39 @@ def _build_subscription_management_context(edit_plan_id: str | None = None):
     for s in subscriptions:
         subs_by_zoo.setdefault(s.zoo_id, []).append(s)
 
-    current_subscriptions = []
-    for zoo_id, zoo_subs in subs_by_zoo.items():
-        def _sub_priority(sub: ZooSubscription):
-            is_active = (sub.status == 'active' or (sub.end_date and sub.end_date >= now)) and sub.status != 'expired'
-            is_pending = sub.status == 'pending'
-            end_val = sub.end_date or datetime.min
-            return (1 if is_active else (0 if is_pending else -1), end_val)
+    admin_emails_by_zoo: dict[int, str] = {}
+    for admin_user in User.query.filter_by(role='zoo_admin').order_by(User.id.asc()).all():
+        if admin_user.zoo_id and admin_user.zoo_id not in admin_emails_by_zoo:
+            admin_emails_by_zoo[admin_user.zoo_id] = admin_user.email or ''
 
-        zoo_subs.sort(key=_sub_priority, reverse=True)
-        current_subscriptions.append(zoo_subs[0])
+    all_zoos = Zoo.query.order_by(Zoo.name.asc()).all()
+    current_memberships: list[tuple[Zoo, ZooSubscription | None]] = []
+    for z in all_zoos:
+        zoo_subs = subs_by_zoo.get(z.id, [])
+        if zoo_subs:
+            def _sub_priority(sub: ZooSubscription):
+                is_active = (sub.status == 'active' or (sub.end_date and sub.end_date >= now)) and sub.status != 'expired'
+                is_pending = sub.status == 'pending'
+                end_val = sub.end_date or datetime.min
+                return (1 if is_active else (0 if is_pending else -1), end_val)
 
-    current_subscriptions.sort(key=lambda s: (s.zoo.name or "").lower())
+            zoo_subs.sort(key=_sub_priority, reverse=True)
+            current_memberships.append((z, zoo_subs[0]))
+        else:
+            current_memberships.append((z, None))
+
+    def _format_remaining(end_dt: datetime | None, is_active_flag: bool) -> str:
+        if not end_dt:
+            return ''
+        diff_days = int((end_dt.date() - now.date()).days)
+        if is_active_flag:
+            if diff_days <= 0:
+                return 'Expires today'
+            return f"{diff_days} day{'s' if diff_days != 1 else ''} left"
+        if diff_days < 0:
+            ago = abs(diff_days)
+            return f"Expired {ago} day{'s' if ago != 1 else ''} ago"
+        return ''
 
     sub_rows = []
     active_count = 0
@@ -1340,7 +1361,28 @@ def _build_subscription_management_context(edit_plan_id: str | None = None):
     pending_count = 0
     mrr_total = 0.0
     active_by_plan: dict[int, int] = {}
-    for s in current_subscriptions:
+    for z, s in current_memberships:
+        if s is None:
+            sub_rows.append({
+                'subscription_id': None,
+                'zoo_id': z.id,
+                'zoo_name': z.name,
+                'admin_email': admin_emails_by_zoo.get(z.id, ''),
+                'plan_id': None,
+                'plan_name': 'No Active Plan',
+                'tier_level': 0,
+                'tier_label': 'No Plan',
+                'is_free_tier': False,
+                'status': 'Expired',
+                'start_date': '—',
+                'end_date': '—',
+                'remaining_label': 'No subscription yet',
+                'latest_payment_date': '—',
+                'latest_payment_amount': 0.0,
+            })
+            expired_count += 1
+            continue
+
         # Determine effective status
         if s.status == 'pending':
             status_label = 'Pending'
@@ -1374,7 +1416,6 @@ def _build_subscription_management_context(edit_plan_id: str | None = None):
         except Exception:
             plan_price = 0.0
 
-        payment_amount = float(latest_payment.amount) if (latest_payment and latest_payment.amount) else 0.0
         effective_amount = plan_price
 
         if is_active:
@@ -1382,24 +1423,28 @@ def _build_subscription_management_context(edit_plan_id: str | None = None):
             if s.plan_id:
                 active_by_plan[int(s.plan_id)] = active_by_plan.get(int(s.plan_id), 0) + 1
 
+        row_tier_level = resolve_tier_level(s.plan.tier_level, default=1)
         sub_rows.append({
             'subscription_id': s.id,
             'zoo_id': s.zoo_id,
             'zoo_name': s.zoo.name,
+            'admin_email': admin_emails_by_zoo.get(s.zoo_id, ''),
             'plan_id': s.plan.id,
             'plan_name': s.plan.name,
-            'tier_level': resolve_tier_level(s.plan.tier_level, default=1),
-            'tier_label': tier_label(s.plan.tier_level),
+            'tier_level': row_tier_level,
+            'tier_label': tier_label(row_tier_level),
+            'is_free_tier': row_tier_level == 0,
             'status': status_label,
             'start_date': s.start_date.date().isoformat(),
             'end_date': s.end_date.date().isoformat(),
+            'remaining_label': _format_remaining(s.end_date, is_active),
             'latest_payment_date': latest_payment.paid_at.date().isoformat() if latest_payment else '—',
             'latest_payment_amount': effective_amount,
         })
 
     plans = sort_plans(SubscriptionPlan.query.all())
 
-    total_subs = len(current_subscriptions)
+    total_subs = len(current_memberships)
     churn_rate = (expired_count / total_subs) * 100 if total_subs else 0.0
 
     popular_plan_id = None
@@ -1455,6 +1500,7 @@ def _build_subscription_management_context(edit_plan_id: str | None = None):
         "tier_label": tier_label,
         "edit_plan": edit_plan,
         "edit_plan_limits": edit_plan_limits,
+        "has_free_plan": any(resolve_tier_level(p.tier_level, default=1) == 0 for p in plans),
     }
 
 def _render_subscription_view(full_template: str, partial_template: str, context: dict):
@@ -1681,6 +1727,40 @@ def change_subscription_plan(subscription_id: int):
 
         flash(f"Plan changed for {subscription.zoo.name}.", 'success')
 
+    return redirect(url_for('zootique_admin.manage_subscriptions'))
+
+
+@admin_bp.post('/subscriptions/zoo/<int:zoo_id>/free-tier-duration')
+def update_zoo_free_tier_duration(zoo_id: int):
+    zoo = db.session.get(Zoo, zoo_id)
+    if not zoo:
+        flash('Zoo establishment not found.', 'error')
+        return redirect(url_for('zootique_admin.manage_subscriptions'))
+
+    duration_value_raw = (request.form.get('duration_value') or '').strip()
+    duration_unit = (request.form.get('duration_unit') or 'days').strip().lower()
+    apply_from = (request.form.get('apply_from') or 'today').strip().lower()
+
+    if not duration_value_raw.isdigit():
+        flash('Free Tier duration must be a positive whole number.', 'error')
+        return redirect(url_for('zootique_admin.manage_subscriptions'))
+
+    try:
+        updated_sub = set_zoo_free_tier_duration(
+            zoo_id=zoo.id,
+            duration_value=int(duration_value_raw),
+            duration_unit=duration_unit,
+            apply_from=apply_from,
+        )
+    except SubscriptionValidationError as exc:
+        flash(str(exc), 'error')
+        return redirect(url_for('zootique_admin.manage_subscriptions'))
+
+    unit_label = duration_unit.rstrip('s') + ('s' if int(duration_value_raw) != 1 else '')
+    flash(
+        f"Free Tier duration for {zoo.name} set to {duration_value_raw} {unit_label} (ends {updated_sub.end_date.strftime('%b %d, %Y')}).",
+        'success',
+    )
     return redirect(url_for('zootique_admin.manage_subscriptions'))
 
 @admin_bp.post('/subscriptions/plans/save')
