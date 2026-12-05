@@ -29,8 +29,9 @@
             {% endif %}
             <div>
                 <h2 style="margin: 0 0 4px; font-size: 1.5rem; font-weight: 800; color: #ffffff;">{{ zoo.name if zoo else 'No Zoo Assigned' }}</h2>
-                <div style="opacity: 0.9; font-size: 0.9rem;">
-                    {% if zoo %}<i class="fa-solid fa-location-dot" style="margin-right: 6px;"></i>{{ zoo.location or 'Location not set' }}{% endif %}
+                <div style="opacity: 0.9; font-size: 0.9rem; display: flex; gap: 14px; flex-wrap: wrap;">
+                    {% if zoo %}<span><i class="fa-solid fa-location-dot" style="margin-right: 6px;"></i>{{ zoo.location or 'Location not set' }}</span>{% endif %}
+                    {% if contact_phone or (zoo and zoo.contact_phone) %}<span><i class="fa-solid fa-phone" style="margin-right: 6px;"></i>{{ contact_phone or zoo.contact_phone }}</span>{% endif %}
                 </div>
             </div>
         </div>
@@ -75,9 +76,15 @@
                             <span class="zf-hint">Park category shown to visitors</span>
                         </div>
 
-                        <div class="zf-field zf-full">
+                        <div class="zf-field">
                             <label class="zf-label" for="zoo_location">Location / Address</label>
                             <input type="text" id="zoo_location" name="location" class="zf-control" value="{{ zoo.location or '' }}" placeholder="Complete address, province, or coordinates">
+                        </div>
+
+                        <div class="zf-field">
+                            <label class="zf-label" for="zoo_contact_phone">Contact Number</label>
+                            <input type="tel" id="zoo_contact_phone" name="contact_phone" class="zf-control" value="{{ contact_phone if contact_phone is defined else (zoo.contact_phone or '') }}" placeholder="e.g., 09171234567">
+                            <span class="zf-hint">Displayed on Visitor Park Info &amp; Contact Us</span>
                         </div>
 
                         <div class="zf-field zf-full">

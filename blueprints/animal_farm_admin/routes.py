@@ -18,6 +18,7 @@ from models import (
     BookingPayment,
     BookingTicket,
     BookingTicketScan,
+    EstablishmentRegistration,
     Event,
     Feedback,
     LoyaltyAccount,
@@ -344,6 +345,8 @@ def availability_settings():
                 'closure_days': closure_days,
                 'max_advance_days': max_advance_days,
                 'daily_capacity': daily_capacity,
+                'opening_time': opening,
+                'closing_time': closing,
             })
             db.session.commit()
             flash('Daily visitor limit and availability settings updated successfully.', 'success')
@@ -837,7 +840,19 @@ def establishment_profile():
     if not zoo:
         flash('No zoo assigned.', 'error')
         return redirect(url_for('animal_farm_admin.dashboard'))
-    return render_template('animal_farm_admin/profile.html', zoo=zoo)
+    admin_user = _current_user()
+    registration = (
+        EstablishmentRegistration.query.filter_by(zoo_id=zoo.id)
+        .order_by(EstablishmentRegistration.id.desc())
+        .first()
+    )
+    contact_phone = (
+        (zoo.contact_phone if zoo.contact_phone else None)
+        or (registration.establishment_contact_phone if registration and registration.establishment_contact_phone and registration.establishment_contact_phone != 'None' else None)
+        or (admin_user.phone if admin_user and admin_user.phone else None)
+        or ''
+    )
+    return render_template('animal_farm_admin/profile.html', zoo=zoo, contact_phone=contact_phone)
 
 
 @animal_farm_admin_bp.post('/profile/save')
@@ -853,6 +868,7 @@ def save_establishment_profile():
     name = (request.form.get('name') or '').strip()
     zoo_type = (request.form.get('type') or '').strip() or None
     location = (request.form.get('location') or '').strip() or None
+    contact_phone = (request.form.get('contact_phone') or '').strip() or None
     description = (request.form.get('description') or '').strip() or None
     landing_promo_title = (request.form.get('landing_promo_title') or '').strip() or None
     landing_promo_description = (request.form.get('landing_promo_description') or '').strip() or None
@@ -866,9 +882,18 @@ def save_establishment_profile():
     zoo.name = name
     zoo.type = zoo_type
     zoo.location = location
+    zoo.contact_phone = contact_phone
     zoo.description = description
     zoo.landing_promo_title = landing_promo_title
     zoo.landing_promo_description = landing_promo_description
+
+    registration = (
+        EstablishmentRegistration.query.filter_by(zoo_id=zoo.id)
+        .order_by(EstablishmentRegistration.id.desc())
+        .first()
+    )
+    if registration is not None:
+        registration.establishment_contact_phone = contact_phone
 
     if image_file and image_file.filename:
         uploaded_url = _save_uploaded_image(image_file, 'zoo_images')

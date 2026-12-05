@@ -39,6 +39,7 @@ class Zoo(db.Model):
     name = db.Column(db.String(100), nullable=False)
     type = db.Column(db.String(50))
     location = db.Column(db.String(255))
+    contact_phone = db.Column(db.String(40), nullable=True)
     description = db.Column(db.Text)
     image_url = db.Column(db.String(500))
     landing_map_title = db.Column(db.String(160), nullable=True)

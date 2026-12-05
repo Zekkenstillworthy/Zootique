@@ -94,7 +94,7 @@
           <label for="opening_time" style="display: block; font-size: 0.85rem; font-weight: 700; color: #334155; margin-bottom: 0.4rem;">
             Gates Open (Opening Time) <span style="color: #dc2626;">*</span>
           </label>
-          <input type="time" id="opening_time" name="opening_time" value="{{ service.opening_time if service and service.opening_time else '08:00' }}" required
+          <input type="time" id="opening_time" name="opening_time" value="{{ settings.opening_time or (service.opening_time if service and service.opening_time else '08:00') }}" required
                  style="width: 100%; padding: 0.75rem 1rem; font-size: 0.95rem; font-weight: 700; color: #0f172a; border: 1.5px solid #cbd5e1; border-radius: 10px; box-sizing: border-box;">
         </div>
 
@@ -102,7 +102,7 @@
           <label for="closing_time" style="display: block; font-size: 0.85rem; font-weight: 700; color: #334155; margin-bottom: 0.4rem;">
             Gates Close (Closing Time) <span style="color: #dc2626;">*</span>
           </label>
-          <input type="time" id="closing_time" name="closing_time" value="{{ service.closing_time if service and service.closing_time else '17:00' }}" required
+          <input type="time" id="closing_time" name="closing_time" value="{{ settings.closing_time or (service.closing_time if service and service.closing_time else '17:00') }}" required
                  style="width: 100%; padding: 0.75rem 1rem; font-size: 0.95rem; font-weight: 700; color: #0f172a; border: 1.5px solid #cbd5e1; border-radius: 10px; box-sizing: border-box;">
         </div>
 

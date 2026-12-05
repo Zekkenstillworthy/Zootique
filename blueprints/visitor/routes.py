@@ -37,7 +37,7 @@ from services.pricing import PricingError, calculate_booking_price, guest_limits
 from services.tickets import issue_ticket, sign_ticket, qr_data_uri
 from services.loyalty import get_settings, points_discount, record_transaction
 from services.cancellation import cancel_visitor_booking
-from services.zoo_settings import get_payment_methods, get_availability_settings
+from services.zoo_settings import get_payment_methods, get_availability_settings, get_zoo_visiting_hours
 
 visitor_bp = Blueprint("visitor", __name__)
 
@@ -606,8 +606,16 @@ def zoo_detail(zoo_id: int):
         session.modified = True
         zoo_animals = Animal.query.filter_by(zoo_id=zoo_id).order_by(Animal.id.asc()).all()
         zoo_services = Service.query.filter_by(zoo_id=zoo_id).order_by(Service.id.asc()).all()
-        registration = EstablishmentRegistration.query.filter_by(zoo_id=zoo_id).first()
-        return render_template("visitor/zoo_detail.html", zoo=zoo, animals=zoo_animals, services=zoo_services, registration=registration)
+        registration = EstablishmentRegistration.query.filter_by(zoo_id=zoo_id).order_by(EstablishmentRegistration.id.desc()).first()
+        _, _, visiting_hours = get_zoo_visiting_hours(zoo.id, zoo_services)
+        return render_template(
+            "visitor/zoo_detail.html",
+            zoo=zoo,
+            animals=zoo_animals,
+            services=zoo_services,
+            registration=registration,
+            visiting_hours=visiting_hours,
+        )
 
     abort(404)
 
@@ -1044,6 +1052,7 @@ def my_bookings():
         if not selected_service_id and services:
             selected_service_id = services[0].id
 
+    opening_disp, closing_disp, _ = get_zoo_visiting_hours(selected_zoo_id, [availability_service] if availability_service else services)
     return render_template(
         "visitor/bookings.html",
         services=services,
@@ -1060,8 +1069,8 @@ def my_bookings():
         booking_points_redeemed=booking_points_redeemed,
         booking_points_discount=booking_points_discount,
         supported_methods=get_payment_methods(selected_zoo_id) if selected_zoo_id else ["card", "gcash", "maya", "cash_on_arrival"],
-        availability_opening_time=(availability_service.opening_time if availability_service else "09:00 AM"),
-        availability_closing_time=(availability_service.closing_time if availability_service else "05:00 PM"),
+        availability_opening_time=opening_disp,
+        availability_closing_time=closing_disp,
         availability_closure_days=availability_closure_days,
         selected_service_id=selected_service_id,
         selected_promo_code=selected_promo_code,
@@ -2339,8 +2348,9 @@ def park_info():
         or f"{zoo.name} Visitor Relations"
     )
     contact_phone = (
-        (admin_user.phone if admin_user and admin_user.phone else None)
+        (zoo.contact_phone if zoo.contact_phone else None)
         or (registration.establishment_contact_phone if registration and registration.establishment_contact_phone and registration.establishment_contact_phone != "None" else None)
+        or (admin_user.phone if admin_user and admin_user.phone else None)
         or (registration.admin_phone if registration and registration.admin_phone and registration.admin_phone != "None" else None)
         or "09451437137"
     )
@@ -2350,6 +2360,7 @@ def park_info():
         or (registration.admin_email if registration and registration.admin_email and registration.admin_email != "None" else None)
         or f"info@{zoo.name.lower().replace(' ', '')}.com"
     )
+    _, _, visiting_hours = get_zoo_visiting_hours(zoo.id, services)
 
     return render_template(
         "visitor/park_info.html",
@@ -2365,6 +2376,7 @@ def park_info():
         contact_name=contact_name,
         contact_phone=contact_phone,
         contact_email=contact_email,
+        visiting_hours=visiting_hours,
         facilities=[
             {"icon": "fa-ticket", "label": "Visitor ticketing"},
             {"icon": "fa-map", "label": "Park visitor map"},

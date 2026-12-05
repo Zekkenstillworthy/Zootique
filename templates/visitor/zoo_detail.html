@@ -389,14 +389,16 @@
   </div>
 
   <!-- ESSENTIAL INFO BLOCK: address, hours, contact (only rendered if present in data) -->
-  {% set hours = None %}
-  {% if services and services[0].opening_time and services[0].closing_time %}
-    {% set hours = services[0].opening_time ~ ' – ' ~ services[0].closing_time %}
-  {% elif zoo.opening_hours is defined and zoo.opening_hours %}
-    {% set hours = zoo.opening_hours %}
+  {% set hours = visiting_hours if visiting_hours is defined and visiting_hours else None %}
+  {% if not hours %}
+    {% if services and services[0].opening_time and services[0].closing_time %}
+      {% set hours = services[0].opening_time ~ ' – ' ~ services[0].closing_time %}
+    {% elif zoo.opening_hours is defined and zoo.opening_hours %}
+      {% set hours = zoo.opening_hours %}
+    {% endif %}
   {% endif %}
 
-  {% set contact_phone = registration.establishment_contact_phone if registration and registration.establishment_contact_phone else (zoo.contact_phone if zoo.contact_phone is defined and zoo.contact_phone else None) %}
+  {% set contact_phone = (zoo.contact_phone if zoo.contact_phone is defined and zoo.contact_phone else None) or (registration.establishment_contact_phone if registration and registration.establishment_contact_phone else None) %}
   {% set contact_email = registration.establishment_contact_email if registration and registration.establishment_contact_email else (zoo.contact_email if zoo.contact_email is defined and zoo.contact_email else None) %}
 
   {% if zoo.location or hours or contact_phone or contact_email %}
