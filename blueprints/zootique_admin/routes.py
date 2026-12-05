@@ -1085,15 +1085,21 @@ def approve_registration(registration_id: int):
     reviewer = _current_user()
 
     try:
+        reg_contact_phone = (
+            (registration.establishment_contact_phone or '').strip()
+            or (registration.admin_phone or '').strip()
+            or None
+        )
+        if reg_contact_phone == 'None':
+            reg_contact_phone = None
+
+        admin_phone = (registration.admin_phone or '').strip() or reg_contact_phone
 
         new_zoo = Zoo(
-
             name=registration.establishment_name,
-
             type=registration.establishment_type,
-
             location=registration.location,
-
+            contact_phone=reg_contact_phone,
         )
 
         db.session.add(new_zoo)
@@ -1101,19 +1107,13 @@ def approve_registration(registration_id: int):
         db.session.flush()
 
         new_user = User(
-
             email=registration.admin_email,
-
             full_name=registration.admin_full_name,
-
+            phone=admin_phone,
             role='zoo_admin',
-
             zoo_id=new_zoo.id,
-
             password_hash=registration.admin_password_hash,
-
             status='active',
-
         )
 
         db.session.add(new_user)
