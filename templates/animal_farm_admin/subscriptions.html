@@ -102,8 +102,14 @@
     <div class="paywall-banner">
       <i class="fa-solid fa-lock"></i>
       <div class="paywall-banner-body">
-        <strong>No Active Subscription</strong>
-        <span>Select a plan below to activate features for {{ zoo.name }}.</span>
+        <strong>{% if free_tier_exhausted %}Free Tier Ended &mdash; Upgrade Required{% else %}No Active Subscription{% endif %}</strong>
+        <span>
+          {% if free_tier_exhausted %}
+            Your Free Tier has ended and is no longer available for {{ zoo.name }}. Please upgrade to Standard or Pro below to continue.
+          {% else %}
+            Select a plan below to activate features for {{ zoo.name }}.
+          {% endif %}
+        </span>
       </div>
     </div>
   {% elif subscription.status == 'pending' %}
@@ -117,10 +123,17 @@
     <div class="paywall-banner">
       <i class="fa-solid fa-circle-exclamation"></i>
       <div class="paywall-banner-body">
-        <strong>Subscription Expired</strong>
-        <span>Your <strong>{{ subscription.plan.name }}</strong> plan expired on
-          {{ subscription.end_date.strftime('%b %d, %Y') }}.
-          Choose a new plan below to restore access.</span>
+        <strong>{% if free_tier_exhausted %}Free Tier Ended &mdash; Upgrade Required{% else %}Subscription Expired{% endif %}</strong>
+        <span>
+          {% if free_tier_exhausted %}
+            Your <strong>{{ subscription.plan.name }}</strong> period ended on {{ subscription.end_date.strftime('%b %d, %Y') }}.
+            The Free Tier is no longer available for {{ zoo.name }} &mdash; please upgrade to a Standard or Pro plan below to restore access.
+          {% else %}
+            Your <strong>{{ subscription.plan.name }}</strong> plan expired on
+            {{ subscription.end_date.strftime('%b %d, %Y') }}.
+            Choose a new plan below to restore access.
+          {% endif %}
+        </span>
       </div>
     </div>
   {% endif %}
@@ -256,13 +269,15 @@
                 {% set is_upgrade = (plan.tier_level > curr_tier or (plan.tier_level == curr_tier and plan.price > curr_price)) %}
                 {% set is_switching = (subscription and subscription.status == 'active') %}
                 <button class="btn btn-primary btn-sm" type="button" style="width:100%;"
-                  onclick="openUpgradeModal({{ plan.id }}, '{{ plan.name|e }}', {{ plan.price }}, '{{ plan.duration|e }}', {{ 'true' if is_switching else 'false' }})">
+                  onclick="openUpgradeModal({{ plan.id }}, '{{ plan.name|e }}', {{ plan.price }}, '{{ plan_contexts[plan.id].duration_display|e }}', {{ 'true' if is_switching else 'false' }})">
                   {% if is_switching %}
                     {% if is_upgrade %}
                       <i class="fa-solid fa-arrow-up-right-dots"></i> Upgrade to {{ plan.name }}
                     {% else %}
                       <i class="fa-solid fa-repeat"></i> Switch to {{ plan.name }}
                     {% endif %}
+                  {% elif free_tier_exhausted %}
+                    <i class="fa-solid fa-arrow-up-right-dots"></i> Upgrade to {{ plan.name }}
                   {% else %}
                     <i class="fa-solid fa-rocket"></i> Subscribe to {{ plan.name }}
                   {% endif %}

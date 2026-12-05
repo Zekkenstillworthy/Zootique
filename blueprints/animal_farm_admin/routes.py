@@ -43,6 +43,7 @@ from services import (
     SubscriptionValidationError,
     subscribe_zoo_to_plan,
     get_zoo_subscription_tier,
+    has_zoo_used_free_tier,
     paywall_redirect,
     can_edit_feature,
     paywall_edit_error,
@@ -97,6 +98,26 @@ def require_zoo_admin():
     result = require_role_guard(expected_role=('zoo_admin', 'zoo_staff'), login_module='zoo_admin')
     if result is not None:
         return result
+
+    if session.get('role') == 'zoo_admin':
+        zoo = _current_zoo()
+        if zoo and get_zoo_subscription_tier(zoo) < 0 and has_zoo_used_free_tier(zoo.id):
+            allowed_endpoints = {
+                'animal_farm_admin.subscriptions',
+                'animal_farm_admin.self_subscribe',
+            }
+            if request.endpoint not in allowed_endpoints:
+                wants_json = (
+                    request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+                    or request.accept_mimetypes.best == 'application/json'
+                )
+                if wants_json:
+                    return paywall_edit_error('Free Tier Expired — Upgrade Required', required_tier=1)
+                flash(
+                    'Your Free Tier has ended and is no longer available. Please upgrade to Standard or Pro to continue.',
+                    'error',
+                )
+                return redirect(url_for('animal_farm_admin.subscriptions'))
 
 
 @animal_farm_admin_bp.context_processor
@@ -219,7 +240,25 @@ def subscriptions():
         subscription.refresh_status()
         db.session.commit()
 
-    plans = sort_plans(SubscriptionPlan.query.filter_by(is_active=True).all())
+    all_plans = sort_plans(SubscriptionPlan.query.filter_by(is_active=True).all())
+    used_free_tier = has_zoo_used_free_tier(zoo.id)
+    is_active_free_tier = bool(
+        subscription
+        and subscription.status == 'active'
+        and subscription.plan
+        and resolve_tier_level(subscription.plan.tier_level, 1) == 0
+    )
+    free_tier_exhausted = used_free_tier and not is_active_free_tier
+
+    if used_free_tier:
+        plans = [
+            p for p in all_plans
+            if resolve_tier_level(p.tier_level, 1) > 0
+            or (is_active_free_tier and subscription and p.id == subscription.plan_id)
+        ]
+    else:
+        plans = all_plans
+
     payments = (
         SubscriptionPayment.query
         .join(ZooSubscription, SubscriptionPayment.subscription_id == ZooSubscription.id)
@@ -239,6 +278,8 @@ def subscriptions():
         zoo=zoo,
         subscription=subscription,
         days_remaining=days_remaining,
+        free_tier_exhausted=free_tier_exhausted,
+        used_free_tier=used_free_tier,
         plans=plans,
         payments=payments,
         plan_contexts={plan.id: plan_context(plan) for plan in plans},
@@ -344,8 +385,17 @@ def self_subscribe():
         flash('Selected plan is not available.', 'error')
         return redirect(url_for('animal_farm_admin.subscriptions'))
 
+    if resolve_tier_level(plan.tier_level, default=1) == 0 and has_zoo_used_free_tier(zoo.id):
+        flash(
+            'Your Free Tier has already been used and is no longer available for your facility. Please upgrade to Standard or Pro.',
+            'error',
+        )
+        return redirect(url_for('animal_farm_admin.subscriptions'))
+
     payment_method = (request.form.get('payment_method') or '').strip()
-    allowed_payment_methods = {'GCash', 'Cash on Arrival', 'Credit/Debit Card', 'Bank Transfer'}
+    if float(plan.price or 0) <= 0 and not payment_method:
+        payment_method = 'Free Trial'
+    allowed_payment_methods = {'GCash', 'Cash on Arrival', 'Credit/Debit Card', 'Bank Transfer', 'Free Trial'}
     if payment_method not in allowed_payment_methods:
         flash('Please select a valid payment method.', 'error')
         return redirect(url_for('animal_farm_admin.subscriptions'))

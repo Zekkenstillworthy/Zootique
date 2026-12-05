@@ -23,6 +23,7 @@ from services.subscription_service import (
     _duration_to_timedelta,
     plan_duration_timedelta,
     set_zoo_free_tier_duration,
+    subscribe_zoo_to_plan,
 )
 
 
@@ -234,6 +235,15 @@ class SubscriptionCatalogTestCase(unittest.TestCase):
         self.assertTrue(tiers[0]["has_monthly"])
         self.assertFalse(tiers[0]["has_yearly"])
         self.assertEqual(tiers[0]["monthly_period_label"], "/ 14 days")
+
+    def test_expired_free_tier_cannot_be_re_subscribed_by_same_facility(self):
+        free_plan = SimpleNamespace(
+            id=12, name="Free Trial", tier_level=0, price=0,
+            duration="days", duration_value=7, duration_months=1, is_active=True,
+        )
+        with patch("services.subscription_service.has_zoo_used_free_tier", return_value=True):
+            with self.assertRaises(SubscriptionValidationError):
+                subscribe_zoo_to_plan(zoo_id=99, plan=free_plan, auto_approve=True, payment_method="Free Trial")
 
 
 if __name__ == "__main__":

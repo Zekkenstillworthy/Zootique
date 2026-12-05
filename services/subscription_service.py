@@ -51,6 +51,22 @@ def plan_duration_timedelta(plan: SubscriptionPlan) -> timedelta:
     return _months_to_duration(max(int(getattr(plan, "duration_months", 1) or 1), 1))
 
 
+def has_zoo_used_free_tier(zoo_id: int | None) -> bool:
+    """Return True if this facility has already used any Free Tier (tier_level == 0) subscription."""
+    if not zoo_id:
+        return False
+    existing_free = (
+        ZooSubscription.query
+        .join(SubscriptionPlan, ZooSubscription.plan_id == SubscriptionPlan.id)
+        .filter(
+            ZooSubscription.zoo_id == zoo_id,
+            SubscriptionPlan.tier_level == 0,
+        )
+        .first()
+    )
+    return existing_free is not None
+
+
 def _new_subscription_reference(prefix: str, subscription_id: int) -> str:
     return f"{prefix}-{subscription_id}-{secrets.token_hex(4).upper()}"
 
@@ -150,7 +166,12 @@ def subscribe_zoo_to_plan(
     payment record created.
     """
     if not plan or not plan.is_active:
-        raise SubscriptionValidationError("Selected plan is not active.")
+        raise SubscriptionValidationError("Selected plan is not available." if not plan else "Selected plan is not active.")
+
+    if resolve_tier_level(getattr(plan, "tier_level", None), 1) == 0 and has_zoo_used_free_tier(zoo_id):
+        raise SubscriptionValidationError(
+            "Your Free Tier has already been used and is no longer available for your facility. Please upgrade to Standard or Pro."
+        )
 
     now = datetime.utcnow()
     end_date = now + plan_duration_timedelta(plan)

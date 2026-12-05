@@ -17,6 +17,7 @@ from .subscription_service import (
     subscribe_zoo_to_plan,
     approve_pending_subscription,
     set_zoo_free_tier_duration,
+    has_zoo_used_free_tier,
 )
 from .subscription_guard import (
     get_zoo_active_subscription,
@@ -55,6 +56,7 @@ __all__ = [
     "subscribe_zoo_to_plan",
     "approve_pending_subscription",
     "set_zoo_free_tier_duration",
+    "has_zoo_used_free_tier",
     "get_zoo_active_subscription",
     "get_zoo_subscription_tier",
     "paywall_redirect",
