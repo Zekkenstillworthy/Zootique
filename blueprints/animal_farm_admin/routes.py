@@ -779,6 +779,29 @@ def booking_management():
     )
 
 
+def _bundle_booking_options(zoo: Zoo) -> list[str]:
+    options = [
+        'Park Admission Booking',
+        'Adult Pass Booking',
+        'Kids Pass Booking',
+        'PWD / Senior Citizen Pass',
+        'Guided Tour Booking',
+        'VIP Experience Booking',
+    ]
+    active_events = (
+        Event.query
+        .filter_by(zoo_id=zoo.id)
+        .order_by(Event.name.asc())
+        .all()
+    )
+    for ev in active_events:
+        if ev.name:
+            label = f'Event: {ev.name}'
+            if label not in options:
+                options.append(label)
+    return options
+
+
 @animal_farm_admin_bp.route('/booking-bundles')
 def booking_bundles():
     zoo = _current_zoo()
@@ -795,6 +818,7 @@ def booking_bundles():
         zoo=zoo,
         bundles=bundles,
         services=services,
+        booking_options=_bundle_booking_options(zoo),
         can_edit=can_edit_feature(zoo, 'booking_bundles'),
         required_tier=FEATURE_TIERS.get('booking_bundles', 1),
     )
@@ -872,7 +896,13 @@ def _bundle_from_request(zoo: Zoo, bundle: BookingBundle | None = None):
     if not name:
         return None, 'Bundle name is required.'
 
-    # Multi-service: collect list from checkboxes named 'service_ids'
+    # Multi-service & booking pass/type inclusions
+    selected_bookings = []
+    for raw_b in request.form.getlist('booking_inclusions'):
+        cleaned_b = str(raw_b).strip()
+        if cleaned_b and cleaned_b not in selected_bookings:
+            selected_bookings.append(cleaned_b)
+
     service_id_list_raw = request.form.getlist('service_ids')
     selected_service_ids = []
     for sid in service_id_list_raw:
@@ -913,12 +943,17 @@ def _bundle_from_request(zoo: Zoo, bundle: BookingBundle | None = None):
     if valid_from and valid_until and valid_until < valid_from:
         return None, 'Valid until cannot be before valid from.'
     target = bundle or BookingBundle(zoo_id=zoo.id)
-    # Store selected service IDs as JSON; also set legacy service_id to first entry for compatibility
-    target.service_ids = _json.dumps(selected_service_ids) if selected_service_ids else None
+    # Store selected bookings & service IDs; keep plain list when only services are selected
+    if selected_bookings:
+        target.service_ids = _json.dumps({'services': selected_service_ids, 'bookings': selected_bookings})
+    elif selected_service_ids:
+        target.service_ids = _json.dumps(selected_service_ids)
+    else:
+        target.service_ids = None
     target.service_id = selected_service_ids[0] if len(selected_service_ids) == 1 else None
     target.name = name
     target.description = (request.form.get('description') or '').strip() or None
-    target.eligibility = (request.form.get('eligibility') or '').strip() or None
+    target.eligibility = None
     target.min_guests = min_guests
     target.max_guests = max_guests
     target.price = price

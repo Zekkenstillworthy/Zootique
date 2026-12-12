@@ -242,7 +242,11 @@ class BookingBundle(db.Model):
         import json as _json
         if self.service_ids:
             try:
-                ids = _json.loads(self.service_ids)
+                parsed = _json.loads(self.service_ids)
+                if isinstance(parsed, dict):
+                    ids = parsed.get('services') or []
+                else:
+                    ids = parsed if isinstance(parsed, list) else []
                 return [int(x) for x in ids if str(x).lstrip('-').isdigit()]
             except (ValueError, TypeError):
                 pass
@@ -250,6 +254,31 @@ class BookingBundle(db.Model):
         if self.service_id:
             return [self.service_id]
         return []
+
+    def get_booking_inclusion_list(self) -> list[str]:
+        """Return the list of selected booking passes/types included in this bundle."""
+        import json as _json
+        if self.service_ids:
+            try:
+                parsed = _json.loads(self.service_ids)
+                if isinstance(parsed, dict):
+                    items = parsed.get('bookings') or []
+                    return [str(x).strip() for x in items if str(x).strip()]
+            except (ValueError, TypeError):
+                pass
+        return []
+
+    def get_inclusion_items(self) -> list[str]:
+        """Parse description text into clean inclusion checklist lines for Visitor UI."""
+        raw = (self.description or '').strip()
+        if not raw:
+            return []
+        import re as _re
+        lines = [line.strip().lstrip('•*- ').strip() for line in raw.splitlines() if line.strip()]
+        if len(lines) > 1:
+            return [line for line in lines if line]
+        sentences = [part.strip() for part in _re.split(r'(?<=[.!])\s+', raw) if part.strip()]
+        return sentences or [raw]
 
     def applies_to_service(self, service_id: int) -> bool:
         """True when this bundle covers the given service_id, or covers all services."""

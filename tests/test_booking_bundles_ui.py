@@ -1,0 +1,185 @@
+from datetime import datetime, timedelta
+import secrets
+import unittest
+
+from app import create_app
+from models import BookingBundle, Service, SubscriptionPlan, User, Zoo, ZooSubscription, db
+
+
+class BookingBundlesUiTestCase(unittest.TestCase):
+    def setUp(self):
+        self.app = create_app()
+        self.app.config["TESTING"] = True
+        self.client = self.app.test_client()
+        self.created_bundle_ids = []
+        self.created_service_id = None
+        self.created_sub_id = None
+        self.created_zoo_id = None
+        self.created_user_ids = []
+
+        with self.app.app_context():
+            zoo = Zoo(
+                name=f"Bundle UI Test Zoo {secrets.token_hex(2)}",
+                type="Safari Park",
+                location="Test City",
+            )
+            db.session.add(zoo)
+            db.session.commit()
+            self.zoo_id = zoo.id
+            self.created_zoo_id = zoo.id
+
+            pro_plan = SubscriptionPlan.query.filter(SubscriptionPlan.tier_level >= 2).first()
+            if pro_plan:
+                sub = ZooSubscription(
+                    zoo_id=self.zoo_id,
+                    plan_id=pro_plan.id,
+                    status="Active",
+                    start_date=datetime.utcnow() - timedelta(days=1),
+                    end_date=datetime.utcnow() + timedelta(days=30),
+                )
+                db.session.add(sub)
+                db.session.commit()
+                self.created_sub_id = sub.id
+
+            svc = Service(
+                zoo_id=self.zoo_id,
+                name="Safari Guided Feeding",
+                price=350.0,
+                service_status="Active",
+                max_guest_capacity=30,
+                daily_capacity=100,
+                opening_time="08:00 AM",
+                closing_time="05:00 PM",
+            )
+            db.session.add(svc)
+            db.session.commit()
+            self.created_service_id = svc.id
+
+            self.admin_id = self._create_temp_user("zoo_admin", self.zoo_id)
+            self.visitor_id = self._create_temp_user("visitor", None)
+
+    def tearDown(self):
+        with self.app.app_context():
+            for bid in self.created_bundle_ids:
+                row = db.session.get(BookingBundle, bid)
+                if row:
+                    db.session.delete(row)
+            if self.created_service_id:
+                svc = db.session.get(Service, self.created_service_id)
+                if svc:
+                    db.session.delete(svc)
+            if self.created_sub_id:
+                sub = db.session.get(ZooSubscription, self.created_sub_id)
+                if sub:
+                    db.session.delete(sub)
+            for uid in self.created_user_ids:
+                u = db.session.get(User, uid)
+                if u:
+                    db.session.delete(u)
+            if self.created_zoo_id:
+                z = db.session.get(Zoo, self.created_zoo_id)
+                if z:
+                    db.session.delete(z)
+            db.session.commit()
+
+    def _create_temp_user(self, role: str, zoo_id: int | None) -> int:
+        user = User(
+            email=f"bundle_test_{role}_{secrets.token_hex(4)}@example.com",
+            role=role,
+            full_name=f"Bundle Test {role}",
+            zoo_id=zoo_id,
+            status="active",
+        )
+        user.set_password("Password123")
+        db.session.add(user)
+        db.session.commit()
+        self.created_user_ids.append(user.id)
+        return user.id
+
+    def _login(self, user_id: int, role: str):
+        with self.client.session_transaction() as sess:
+            sess["user_id"] = user_id
+            sess["role"] = role
+            sess["zoo_id"] = self.zoo_id
+            sess["selected_zoo_id"] = self.zoo_id
+            sess["_csrf_token"] = "test-csrf-token"
+
+    def test_booking_and_services_selection_and_visitor_inclusion_ui(self):
+        self._login(self.admin_id, "zoo_admin")
+
+        res_get = self.client.get("/animal-farm-admin/booking-bundles")
+        self.assertEqual(res_get.status_code, 200)
+        html_admin = res_get.get_data(as_text=True)
+        self.assertIn("Booking Included", html_admin)
+        self.assertIn("Services Included", html_admin)
+        self.assertIn("Booking &amp; Services Included", html_admin)
+        self.assertNotIn('id="bb_eligibility"', html_admin)
+
+        bundle_name = f"Family Explorer Pack {secrets.token_hex(2)}"
+        res_post = self.client.post(
+            "/animal-farm-admin/booking-bundles/create",
+            data={
+                "csrf_token": "test-csrf-token",
+                "name": bundle_name,
+                "booking_inclusions": ["Park Admission Booking", "Guided Tour Booking"],
+                "service_ids": [str(self.created_service_id)],
+                "min_guests": "1",
+                "max_guests": "10",
+                "price": "599",
+                "discount_type": "none",
+                "discount_value": "0",
+                "description": "Guided Zoo Tour\nAnimal Feeding Session\nSouvenir Photo Pass",
+                "eligibility": "Should Be Ignored",
+                "is_active": "on",
+            },
+            follow_redirects=False,
+        )
+        self.assertIn(res_post.status_code, (302, 303))
+
+        with self.app.app_context():
+            bundle = BookingBundle.query.filter_by(zoo_id=self.zoo_id, name=bundle_name).first()
+            self.assertIsNotNone(bundle)
+            self.created_bundle_ids.append(bundle.id)
+            self.assertIsNone(bundle.eligibility)
+            self.assertEqual(bundle.get_service_id_list(), [self.created_service_id])
+            self.assertEqual(
+                bundle.get_booking_inclusion_list(),
+                ["Park Admission Booking", "Guided Tour Booking"],
+            )
+            self.assertEqual(
+                bundle.get_inclusion_items(),
+                ["Guided Zoo Tour", "Animal Feeding Session", "Souvenir Photo Pass"],
+            )
+            self.assertTrue(bundle.applies_to_service(self.created_service_id))
+
+        # Check Admin table shows both Booking & Services included
+        res_list = self.client.get("/animal-farm-admin/booking-bundles")
+        html_list = res_list.get_data(as_text=True)
+        self.assertIn("Park Admission Booking", html_list)
+        self.assertIn("Guided Tour Booking", html_list)
+        self.assertIn("Safari Guided Feeding", html_list)
+        self.assertIn("Guided Zoo Tour", html_list)
+
+        # Check Visitor /visitor/services renders Inclusions UI + Bookings & Services Included (and no eligibility)
+        self._login(self.visitor_id, "visitor")
+        res_visitor_svc = self.client.get("/visitor/services")
+        self.assertEqual(res_visitor_svc.status_code, 200)
+        html_visitor_svc = res_visitor_svc.get_data(as_text=True)
+        self.assertIn("Inclusions", html_visitor_svc)
+        self.assertIn("Bookings &amp; Services Included", html_visitor_svc)
+        self.assertIn("Guided Zoo Tour", html_visitor_svc)
+        self.assertIn("Park Admission Booking", html_visitor_svc)
+        self.assertIn("Safari Guided Feeding", html_visitor_svc)
+        self.assertNotIn("Should Be Ignored", html_visitor_svc)
+
+        # Check Visitor /visitor/bookings Available Bundles tab
+        res_visitor_bk = self.client.get("/visitor/bookings")
+        self.assertEqual(res_visitor_bk.status_code, 200)
+        html_visitor_bk = res_visitor_bk.get_data(as_text=True)
+        self.assertIn("Park Admission Booking", html_visitor_bk)
+        self.assertIn("Safari Guided Feeding", html_visitor_bk)
+        self.assertIn("Guided Zoo Tour", html_visitor_bk)
+
+
+if __name__ == "__main__":
+    unittest.main()

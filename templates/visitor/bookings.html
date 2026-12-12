@@ -1391,6 +1391,8 @@
           <div class="vb-exp-list" id="vb-bundle-list">
             {% for bundle in bundles %}
             {% set svc_ids = bundle.get_service_id_list() %}
+            {% set booking_inclusions = bundle.get_booking_inclusion_list() %}
+            {% set inclusion_items = bundle.get_inclusion_items() %}
             {% set first_svc_id = (svc_ids[0] if svc_ids else bundle.service_id) or '' %}
             <div class="vb-bundle-item vb-exp-item"
                  data-bundle-id="{{ bundle.id }}"
@@ -1399,7 +1401,6 @@
                  data-min-guests="{{ bundle.min_guests or 1 }}"
                  data-max-guests="{{ bundle.max_guests or 50 }}"
                  data-service-ids="{{ svc_ids|tojson }}"
-                 data-eligibility="{{ bundle.eligibility or '' }}"
                  data-name="{{ bundle.name }}"
                  role="button"
                  tabindex="0"
@@ -1414,14 +1415,32 @@
                   <span style="font-size:0.74rem;font-weight:700;color:var(--vb-forest);background:var(--vb-forest-light);border:1px solid #C4E2D0;padding:2px 8px;border-radius:20px;">
                     <i class="fa-solid fa-users" style="margin-right:3px;"></i>{{ bundle.min_guests }}–{{ bundle.max_guests }} guests
                   </span>
-                  {% if bundle.eligibility %}
-                  <span style="font-size:0.72rem;font-weight:700;color:#92400e;background:#fef3c7;border:1px solid #fde68a;padding:2px 7px;border-radius:20px;">
-                    <i class="fa-solid fa-circle-info" style="margin-right:3px;"></i>{{ bundle.eligibility }}
-                  </span>
-                  {% endif %}
                 </div>
-                {% if bundle.description %}
-                <div class="vb-exp-desc">{{ bundle.description|truncate(90) }}</div>
+                {% if booking_inclusions or svc_ids %}
+                <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:0.35rem;">
+                  {% for bi in booking_inclusions %}
+                  <span style="font-size:0.7rem;font-weight:700;background:#dcfce7;color:#166534;padding:2px 7px;border-radius:99px;">
+                    <i class="fa-solid fa-ticket" style="font-size:0.65rem;margin-right:3px;"></i>{{ bi }}
+                  </span>
+                  {% endfor %}
+                  {% for s in services %}
+                    {% if s.id in svc_ids %}
+                    <span style="font-size:0.7rem;font-weight:700;background:#e0f2fe;color:#0369a1;padding:2px 7px;border-radius:99px;">
+                      {{ s.name }}
+                    </span>
+                    {% endif %}
+                  {% endfor %}
+                </div>
+                {% endif %}
+                {% if inclusion_items %}
+                <ul style="margin:0.4rem 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:2px;">
+                  {% for inc in inclusion_items[:3] %}
+                  <li style="font-size:0.78rem;color:var(--vb-text-muted);display:flex;align-items:flex-start;gap:5px;">
+                    <i class="fa-solid fa-circle-check" style="color:#16a34a;font-size:0.72rem;margin-top:3px;flex-shrink:0;"></i>
+                    <span>{{ inc }}</span>
+                  </li>
+                  {% endfor %}
+                </ul>
                 {% endif %}
               </div>
               <div class="vb-exp-price" style="text-align:right;">
@@ -2982,25 +3001,13 @@
     var bundleUiSelect = document.getElementById('bundle_select_ui');
     var bundleIdInput = document.getElementById('new_bundle_id');
     var guestInput = document.getElementById('new_guests');
-    var eligNote = document.getElementById('bundle-eligibility-note');
-    var eligText = document.getElementById('bundle-eligibility-text');
     if (!bundleUiSelect) return;
     var selOpt = bundleUiSelect.options[bundleUiSelect.selectedIndex];
     if (!selOpt || !selOpt.value) {
       if (bundleIdInput) bundleIdInput.value = '';
-      if (eligNote) eligNote.style.display = 'none';
       return;
     }
     if (bundleIdInput) bundleIdInput.value = selOpt.value;
-    var eligibility = selOpt.getAttribute('data-eligibility') || '';
-    if (eligNote && eligText) {
-      if (eligibility) {
-        eligText.textContent = eligibility;
-        eligNote.style.display = 'flex';
-      } else {
-        eligNote.style.display = 'none';
-      }
-    }
     // Enforce guest limits
     var minG = parseInt(selOpt.getAttribute('data-min-guests') || '1', 10);
     var maxG = parseInt(selOpt.getAttribute('data-max-guests') || '50', 10);
