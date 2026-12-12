@@ -5,6 +5,7 @@ import hmac
 import json
 import os
 import re
+import secrets
 from sqlalchemy import or_, func
 
 from flask import Blueprint, abort, current_app, flash, jsonify, make_response, redirect, render_template, request, session, url_for
@@ -507,6 +508,217 @@ def save_layout():
     return redirect(url_for('animal_farm_admin.layout_changer'))
 
 
+def _booking_redirect_target() -> str:
+    next_view = (request.form.get('next') or request.args.get('next') or '').strip().lower()
+    if next_view == 'crud':
+        return url_for('animal_farm_admin.bookings_crud')
+    return url_for('animal_farm_admin.booking_management')
+
+
+@animal_farm_admin_bp.route('/bookings/manage')
+def bookings_crud():
+    zoo = _current_zoo()
+    if not zoo:
+        flash('No zoo assigned.', 'error')
+        return redirect(url_for('animal_farm_admin.dashboard'))
+
+    checked_in_scans = BookingTicketScan.query.filter_by(zoo_id=zoo.id, result='checked_in').all()
+    checked_in_ids = {s.booking_id for s in checked_in_scans if s.booking_id}
+
+    all_bookings = (
+        Booking.query
+        .filter_by(zoo_id=zoo.id)
+        .order_by(Booking.created_at.desc())
+        .limit(300)
+        .all()
+    )
+    for b in all_bookings:
+        b._is_checked_in = b.id in checked_in_ids
+
+    status_filter = (request.args.get('status') or '').strip()
+    search_query = (request.args.get('q') or '').strip()
+    valid_statuses = ['Pending', 'Confirmed', 'Paid', 'Unpaid', 'Checked in', 'Finished', 'Cancelled']
+    selected_status = next((s for s in valid_statuses if s.lower() == status_filter.lower()), '')
+
+    filtered = []
+    for b in all_bookings:
+        raw_st = (b.status or 'Pending').strip()
+        if selected_status:
+            if selected_status.lower() in {'pending', 'confirmed'} and raw_st.lower() != selected_status.lower():
+                continue
+            elif selected_status.lower() not in {'pending', 'confirmed'} and b.derived_status.lower() != selected_status.lower():
+                continue
+        if search_query:
+            needle = search_query.lower()
+            haystack = ' '.join([
+                b.id or '',
+                b.visitor_name or '',
+                b.service_name or (b.service.name if b.service else ''),
+                b.date or '',
+            ]).lower()
+            if needle not in haystack:
+                continue
+        filtered.append(b)
+
+    services = Service.query.filter_by(zoo_id=zoo.id).order_by(Service.name.asc()).all()
+    staff_members = User.query.filter_by(zoo_id=zoo.id, role='zoo_staff', status='active').order_by(User.full_name.asc()).all()
+
+    total_count = len(all_bookings)
+    confirmed_count = sum(1 for b in all_bookings if (b.status or '').strip().lower() == 'confirmed')
+    pending_count = sum(1 for b in all_bookings if (b.status or '').strip().lower() == 'pending')
+    completed_or_cancelled = sum(1 for b in all_bookings if (b.status or '').strip().lower() in {'finished', 'cancelled'})
+
+    return render_template(
+        'animal_farm_admin/bookings_crud.html',
+        zoo=zoo,
+        bookings=filtered,
+        services=services,
+        staff_members=staff_members,
+        selected_status=selected_status,
+        search_query=search_query,
+        total_count=total_count,
+        confirmed_count=confirmed_count,
+        pending_count=pending_count,
+        completed_or_cancelled=completed_or_cancelled,
+    )
+
+
+def _save_booking_fields(booking: Booking, zoo: Zoo, *, is_create: bool) -> str | None:
+    visitor_name = (request.form.get('visitor_name') or '').strip()
+    if not visitor_name:
+        if is_create:
+            visitor_name = 'Walk-in Visitor'
+        else:
+            return 'Visitor name is required.'
+
+    date_val = (request.form.get('date') or '').strip()
+    time_val = (request.form.get('time') or '').strip()
+    if not date_val or not time_val:
+        return 'Booking date and time are required.'
+
+    guests = request.form.get('guests', type=int) or 1
+    if guests < 1:
+        guests = 1
+
+    service_id_raw = (request.form.get('service_id') or '').strip()
+    service = None
+    if service_id_raw:
+        if not service_id_raw.isdigit():
+            return 'Invalid service selection.'
+        service = Service.query.filter_by(id=int(service_id_raw), zoo_id=zoo.id).first()
+        if not service:
+            return 'Selected service was not found.'
+
+    amount_raw = (request.form.get('amount') or '').strip()
+    amount = None
+    if amount_raw:
+        try:
+            amount = float(amount_raw)
+            if amount < 0:
+                return 'Amount cannot be negative.'
+        except ValueError:
+            return 'Amount must be a valid number.'
+    elif service is not None:
+        amount = float(service.price or 0) * guests
+
+    status_val = (request.form.get('status') or '').strip()
+    if status_val and status_val not in {'Pending', 'Confirmed', 'Cancelled', 'Finished'}:
+        return 'Invalid booking status.'
+
+    payment_status = (request.form.get('payment_status') or '').strip().lower()
+    if payment_status and payment_status not in {'unpaid', 'paid', 'refunded', 'failed'}:
+        return 'Invalid payment status.'
+
+    staff_id_raw = (request.form.get('assigned_staff_user_id') or '').strip()
+    staff_id = None
+    if staff_id_raw:
+        if not staff_id_raw.isdigit():
+            return 'Invalid staff assignment.'
+        staff_user = User.query.filter_by(id=int(staff_id_raw), zoo_id=zoo.id, role='zoo_staff').first()
+        if not staff_user:
+            return 'Selected staff member was not found.'
+        staff_id = staff_user.id
+
+    booking.visitor_name = visitor_name
+    booking.date = date_val
+    booking.time = time_val
+    booking.guests = guests
+    if service is not None:
+        booking.service_id = service.id
+        booking.service_name = service.name
+    elif is_create:
+        booking.service_id = None
+        booking.service_name = None
+
+    if amount is not None:
+        booking.amount = amount
+    elif is_create:
+        booking.amount = 0.0
+
+    if status_val:
+        booking.status = status_val
+    elif is_create:
+        booking.status = 'Pending'
+
+    if payment_status:
+        booking.payment_status = payment_status
+        if payment_status == 'paid' and not booking.paid_at:
+            booking.paid_at = datetime.utcnow()
+
+    booking.assigned_staff_user_id = staff_id if staff_id_raw else (None if not is_create else booking.assigned_staff_user_id)
+
+    image_file = request.files.get('image_file')
+    if image_file and image_file.filename:
+        uploaded_url = _save_uploaded_image(image_file, 'booking_images')
+        if not uploaded_url:
+            return 'Failed to upload booking image. Please try another file.'
+        booking.image_url = uploaded_url
+
+    return None
+
+
+@animal_farm_admin_bp.post('/bookings/create')
+def create_booking():
+    zoo = _current_zoo()
+    if not zoo:
+        flash('No zoo assigned.', 'error')
+        return redirect(url_for('animal_farm_admin.dashboard'))
+
+    booking = Booking(id=f"BK-{secrets.token_hex(4).upper()}", zoo_id=zoo.id)
+    error = _save_booking_fields(booking, zoo, is_create=True)
+    if error:
+        flash(error, 'error')
+        return redirect(url_for('animal_farm_admin.bookings_crud'))
+
+    db.session.add(booking)
+    db.session.commit()
+    flash('Booking created.', 'success')
+    return redirect(url_for('animal_farm_admin.bookings_crud'))
+
+
+@animal_farm_admin_bp.post('/bookings/<booking_id>/update')
+def update_booking(booking_id: str):
+    zoo = _current_zoo()
+    if not zoo:
+        flash('No zoo assigned.', 'error')
+        return redirect(url_for('animal_farm_admin.dashboard'))
+
+    booking = Booking.query.filter_by(id=booking_id, zoo_id=zoo.id).first()
+    if not booking:
+        flash('Booking not found.', 'error')
+        return redirect(_booking_redirect_target())
+
+    error = _save_booking_fields(booking, zoo, is_create=False)
+    if error:
+        flash(error, 'error')
+        return redirect(_booking_redirect_target())
+
+    sync_booking_points_for_status(booking=booking)
+    db.session.commit()
+    flash('Booking updated.', 'success')
+    return redirect(_booking_redirect_target())
+
+
 @animal_farm_admin_bp.route('/bookings')
 def booking_management():
     zoo = _current_zoo()
@@ -711,23 +923,23 @@ def update_booking_status(booking_id: str):
     zoo = _current_zoo()
     if not zoo:
         flash('No zoo assigned.', 'error')
-        return redirect(url_for('animal_farm_admin.booking_management'))
+        return redirect(_booking_redirect_target())
 
     booking = Booking.query.filter_by(id=booking_id, zoo_id=zoo.id).first()
     if not booking:
         flash('Booking not found.', 'error')
-        return redirect(url_for('animal_farm_admin.booking_management'))
+        return redirect(_booking_redirect_target())
 
     new_status = request.form.get('status')
     if new_status not in {'Pending', 'Confirmed', 'Cancelled', 'Finished'}:
         flash('Invalid status.', 'error')
-        return redirect(url_for('animal_farm_admin.booking_management'))
+        return redirect(_booking_redirect_target())
 
     booking.status = new_status
     sync_booking_points_for_status(booking=booking)
     db.session.commit()
     flash('Booking status updated.', 'success')
-    return redirect(url_for('animal_farm_admin.booking_management'))
+    return redirect(_booking_redirect_target())
 
 
 @animal_farm_admin_bp.post('/bookings/<booking_id>/assign')
@@ -781,14 +993,14 @@ def delete_booking(booking_id: str):
     zoo = _current_zoo()
     if not zoo:
         flash('No zoo assigned.', 'error')
-        return redirect(url_for('animal_farm_admin.booking_management'))
+        return redirect(_booking_redirect_target())
     booking = Booking.query.filter_by(id=booking_id, zoo_id=zoo.id).first()
     if not booking:
         flash('Booking not found.', 'error')
-        return redirect(url_for('animal_farm_admin.booking_management'))
+        return redirect(_booking_redirect_target())
 
     if request.method == 'GET':
-        return redirect(url_for('animal_farm_admin.booking_management'))
+        return redirect(_booking_redirect_target())
 
     try:
         booking_user_id = booking.user_id
@@ -829,7 +1041,7 @@ def delete_booking(booking_id: str):
         current_app.logger.exception('Failed to delete booking %s: %s', booking_id, exc)
         flash('Unable to delete booking. Please try again.', 'error')
 
-    return redirect(url_for('animal_farm_admin.booking_management'))
+    return redirect(_booking_redirect_target())
 
 @animal_farm_admin_bp.route('/profile')
 def establishment_profile():
