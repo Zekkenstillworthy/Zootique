@@ -120,9 +120,10 @@
           <div class="zf-grid-2">
 
             <div class="zf-field zf-full">
-              <label class="zf-label" for="service_description">Description</label>
+              <label class="zf-label" for="service_description">Inclusion</label>
               <textarea id="service_description" name="description" class="zf-control" rows="4"
-                        placeholder="Describe what guests can expect from this service..."></textarea>
+                        placeholder="List what is included in this service (one per line), e.g.&#10;Guided Wildlife Walk&#10;Interactive Animal Feeding"></textarea>
+              <small class="zf-help">Displayed as a clean inclusion checklist for visitors.</small>
             </div>
 
             <div class="zf-field zf-full">
@@ -187,7 +188,7 @@
               <th>Category</th>
               <th>Status</th>
               <th>Max Guests</th>
-              <th>Description</th>
+              <th>Inclusion</th>
               <th style="width:160px;">Actions</th>
             </tr>
           </thead>
@@ -203,7 +204,13 @@
                 </td>
                 <td>{{ s.name }}</td>
                 <td style="font-weight:700; color:var(--primary);">&#8369;{{ '%.2f'|format(s.price or 0) }}</td>
-                <td>{{ (s.category or '-') }}</td>
+                <td>
+                  {% if s.category %}
+                  <span style="display:inline-block; background:#ecfdf5; color:#166534; font-size:11px; font-weight:700; padding:3px 9px; border-radius:99px; white-space:nowrap;">{{ s.category }}</span>
+                  {% else %}
+                  <span style="color:var(--text-muted);">-</span>
+                  {% endif %}
+                </td>
                 <td>
                   {% if s.service_status == 'Active' %}
                   <span class="badge badge-confirmed">Active</span>
@@ -214,7 +221,21 @@
                   {% endif %}
                 </td>
                 <td>{{ s.max_guest_capacity or 50 }}</td>
-                <td>{{ (s.description or '-')|truncate(80) }}</td>
+                <td>
+                  {% set inc_items = s.get_inclusion_items() %}
+                  {% if inc_items %}
+                  <ul style="margin:0; padding-left:15px; font-size:12px; color:var(--text-muted); line-height:1.45;">
+                    {% for inc in inc_items[:3] %}
+                    <li>{{ inc }}</li>
+                    {% endfor %}
+                    {% if inc_items|length > 3 %}
+                    <li style="list-style:none; font-style:italic; margin-left:-15px;">+{{ inc_items|length - 3 }} more...</li>
+                    {% endif %}
+                  </ul>
+                  {% else %}
+                  <span style="color:var(--text-muted);">-</span>
+                  {% endif %}
+                </td>
                 <td>
                   <button class="btn btn-outline btn-sm" type="button"
                       {% if not can_edit_feature('services') %}disabled title="Active subscription required to edit" style="opacity:0.5; cursor:not-allowed;"                      {% else %}onclick='fillServiceForm({{ s.id|tojson }}, {{ s.name|tojson }}, {{ (s.price or 0)|tojson }}, {{ (s.description or "")|tojson }}, {{ (s.category or "")|tojson }}, {{ (s.service_status or "")|tojson }}, {{ (s.max_guest_capacity or 50)|tojson }})'{% endif %}>
@@ -261,7 +282,12 @@
     document.getElementById('service_description').value = description || '';
 
     var catSel = document.getElementById('service_category');
-    if (catSel) catSel.value = category || '';
+    if (catSel) {
+      catSel.value = category || '';
+      if (category && catSel.value !== category) {
+        catSel.value = '';
+      }
+    }
 
     var stSel = document.getElementById('service_status');
     if (stSel) stSel.value = svcStatus || '';

@@ -12,15 +12,30 @@
         <div style="display:flex; justify-content:space-between; align-items:flex-end; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.5rem;">
             <div>
                 <h1 style="margin: 0; font-size: 2rem; color: var(--primary);">Experiences &amp; Services</h1>
-                <p style="margin: 0.25rem 0 0; color: var(--text-muted);">Showing {{ services|length }} experience{% if services|length != 1 %}s{% endif %}</p>
+                <p style="margin: 0.25rem 0 0; color: var(--text-muted);">Showing {{ services|length }} experience{% if services|length != 1 %}s{% endif %}{% if selected_category %} in <strong>{{ selected_category }}</strong>{% endif %}</p>
             </div>
             <a href="{{ url_for('visitor.my_bookings') }}#new-booking" class="btn" style="background: var(--primary); color: white; padding: 0.7rem 1.2rem; border-radius: 8px; font-weight: 900; border: none; text-decoration:none;">
                 Book an Experience
             </a>
         </div>
 
+        {# ── Service Categories Filter (Connected to Admin Service Categories) ── #}
+        <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:1.5rem;" role="navigation" aria-label="Service categories">
+            <a href="{{ url_for('visitor.services') }}"
+               style="display:inline-flex; align-items:center; gap:6px; padding:0.48rem 0.95rem; border-radius:999px; font-size:0.84rem; font-weight:800; text-decoration:none; border:1.5px solid {{ 'var(--primary)' if not selected_category else 'var(--border)' }}; background:{{ 'var(--primary)' if not selected_category else '#ffffff' }}; color:{{ '#ffffff' if not selected_category else 'var(--text)' }};">
+                All Categories
+            </a>
+            {% for val, label in service_categories or [] %}
+            <a href="{{ url_for('visitor.services', category=val) }}"
+               style="display:inline-flex; align-items:center; gap:6px; padding:0.48rem 0.95rem; border-radius:999px; font-size:0.84rem; font-weight:800; text-decoration:none; border:1.5px solid {{ 'var(--primary)' if selected_category == val else 'var(--border)' }}; background:{{ 'var(--primary)' if selected_category == val else '#ffffff' }}; color:{{ '#ffffff' if selected_category == val else 'var(--text)' }};">
+                {{ label }}
+            </a>
+            {% endfor %}
+        </div>
+
         <div class="visitor-card-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1.25rem;">
             {% for service in services %}
+            {% set svc_inclusions = service.get_inclusion_items() %}
             <div style="background: white; border: 1px solid var(--border); border-radius: 14px; overflow: hidden; display:flex; flex-direction:column;">
                 <div style="height: 200px; background: var(--border-light);">
                     {% if service.image_url %}
@@ -31,9 +46,32 @@
                         </div>
                     {% endif %}
                 </div>
-                <div style="padding: 1.25rem; display:flex; flex-direction:column; gap: 0.6rem; flex: 1;">
-                    <div style="font-weight: 900; color: var(--text); font-size: 1.1rem;">{{ service.name }}</div>
-                    <div style="color: var(--text-muted); font-size: 0.9rem; line-height: 1.4; flex: 1;">{{ service.description or '—' }}</div>
+                <div style="padding: 1.25rem; display:flex; flex-direction:column; gap: 0.7rem; flex: 1;">
+                    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.5rem; flex-wrap:wrap;">
+                        <div style="font-weight: 900; color: var(--text); font-size: 1.1rem;">{{ service.name }}</div>
+                        {% if service.category %}
+                        <span style="display:inline-block; background:#ecfdf5; color:#166534; font-size:0.72rem; font-weight:800; padding:3px 9px; border-radius:99px; white-space:nowrap;">
+                            {{ service.category }}
+                        </span>
+                        {% endif %}
+                    </div>
+                    {% if svc_inclusions %}
+                    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:0.7rem 0.85rem; flex:1;">
+                        <div style="font-size:11px; color:var(--primary); font-weight:800; text-transform:uppercase; letter-spacing:.05em; margin-bottom:0.4rem;">
+                            <i class="fa-solid fa-clipboard-check" style="margin-right:5px;"></i>Inclusions
+                        </div>
+                        <ul style="margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:0.32rem;">
+                            {% for inc in svc_inclusions %}
+                            <li style="display:flex; align-items:flex-start; gap:0.45rem; color:var(--text-secondary); font-size:0.84rem; line-height:1.4;">
+                                <i class="fa-solid fa-circle-check" style="color:#16a34a; margin-top:3px; font-size:0.76rem; flex-shrink:0;"></i>
+                                <span>{{ inc }}</span>
+                            </li>
+                            {% endfor %}
+                        </ul>
+                    </div>
+                    {% else %}
+                    <div style="color: var(--text-muted); font-size: 0.88rem; flex: 1;">—</div>
+                    {% endif %}
                     <div style="display:flex; justify-content:space-between; align-items:center; gap: 1rem; margin-top: 0.5rem;">
                         <div style="font-weight: 900; color: var(--primary); font-size: 1.15rem;">₱{{ '%.2f'|format(service.price or 0) }}</div>
                         {% if service.service_status == 'Active' %}
@@ -111,7 +149,7 @@
                             </span>
                             {% endfor %}
                             {% set shown = namespace(any=false) %}
-                            {% for s in services %}
+                            {% for s in (all_services or services) %}
                                 {% if not svc_ids or s.id in svc_ids %}
                                 <span style="display:inline-flex; align-items:center; gap:4px; background:#e0f2fe; color:#0369a1; font-size:12px;
                                              font-weight:700; padding:3px 10px; border-radius:20px;">

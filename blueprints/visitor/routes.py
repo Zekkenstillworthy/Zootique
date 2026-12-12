@@ -34,6 +34,7 @@ from services import (
 from services.storage import save_uploaded_image as _save_uploaded_image
 from services.visitor_notifications import ensure_visitor_notifications
 from services.pricing import PricingError, calculate_booking_price, extract_guest_options, guest_limits
+from services.service_catalog import SERVICE_CATEGORIES, SERVICE_CATEGORY_VALUES
 from services.tickets import issue_ticket, sign_ticket, qr_data_uri
 from services.loyalty import get_settings, points_discount, record_transaction
 from services.cancellation import cancel_visitor_booking
@@ -1082,6 +1083,7 @@ def my_bookings():
         selected_event_name=selected_event_name,
         selected_event_time=selected_event_time,
         selected_date=selected_date,
+        service_categories=SERVICE_CATEGORIES,
     )
 
 
@@ -1671,7 +1673,16 @@ def services():
             next_url = next_url[:-1]
         return redirect(url_for("visitor.choose_zoo", next=next_url))
 
-    all_services = _maybe_filter_by_selected_zoo(
+    raw_cat = (request.args.get("category") or "").strip()
+    selected_category = raw_cat if raw_cat in SERVICE_CATEGORY_VALUES else ""
+
+    services_query = _maybe_filter_by_selected_zoo(
+        Service.query.filter(Service.service_status.in_(("Active", "Coming Soon"))), Service
+    )
+    if selected_category:
+        services_query = services_query.filter(Service.category == selected_category)
+    all_services = services_query.order_by(Service.id.asc()).all()
+    all_zoo_services = _maybe_filter_by_selected_zoo(
         Service.query.filter(Service.service_status.in_(("Active", "Coming Soon"))), Service
     ).order_by(Service.id.asc()).all()
     # Load active, currently-valid bundles for the visitor services page
@@ -1686,7 +1697,14 @@ def services():
             for service in Service.query.filter(Service.id.in_(b.get_service_id_list())).all()
         )
     ]
-    return render_template("visitor/services.html", services=all_services, bundles=all_bundles)
+    return render_template(
+        "visitor/services.html",
+        services=all_services,
+        all_services=all_zoo_services,
+        bundles=all_bundles,
+        service_categories=SERVICE_CATEGORIES,
+        selected_category=selected_category,
+    )
 
 @visitor_bp.get("/promotions")
 def promotions():

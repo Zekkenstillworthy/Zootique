@@ -1,21 +1,21 @@
 """Service and promotion category catalogs."""
 
 SERVICE_CATEGORIES = (
-    ("Family Tour", "Family Tour"),
-    ("Group Tour", "Group Tour"),
-    ("Tour", "Tour"),
-    ("Senior Citizen", "Senior Citizen"),
-    ("Vip Experience", "Vip Experience"),
+    ("Animal Interaction", "Animal Interaction"),
+    ("Guided Tours", "Guided Tours"),
+    ("Educational Activities", "Educational Activities"),
+    ("Recreational Activities", "Recreational Activities"),
+    ("Special Experiences", "Special Experiences"),
 )
 
 SERVICE_CATEGORY_VALUES = tuple(value for value, _ in SERVICE_CATEGORIES)
 
 PROMOTION_CATEGORIES = (
-    ("Family Tour", "Family Tour"),
-    ("Group Tour", "Group Tour"),
-    ("Tour", "Tour"),
-    ("Senior Citizen", "Senior Citizen"),
-    ("Vip Experience", "Vip Experience"),
+    ("Animal Interaction", "Animal Interaction"),
+    ("Guided Tours", "Guided Tours"),
+    ("Educational Activities", "Educational Activities"),
+    ("Recreational Activities", "Recreational Activities"),
+    ("Special Experiences", "Special Experiences"),
     ("Valid For All", "Valid For All"),
 )
 

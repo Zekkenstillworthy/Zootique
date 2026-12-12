@@ -194,6 +194,19 @@ class Animal(db.Model):
 
     zone = db.relationship('ZooZone', backref=db.backref('animals', lazy=True))
 
+def _parse_inclusion_items(raw_text: str | None) -> list[str]:
+    """Split line-separated or sentence-separated text into clean inclusion items."""
+    raw = (raw_text or '').strip()
+    if not raw:
+        return []
+    import re as _re
+    lines = [line.strip().lstrip('•*- ').strip() for line in raw.splitlines() if line.strip()]
+    if len(lines) > 1:
+        return [line for line in lines if line]
+    sentences = [part.strip() for part in _re.split(r'(?<=[.!])\s+', raw) if part.strip()]
+    return sentences or [raw]
+
+
 class Service(db.Model):
     __tablename__ = 'services'
     id = db.Column(db.Integer, primary_key=True)
@@ -211,6 +224,9 @@ class Service(db.Model):
     daily_capacity = db.Column(db.Integer, nullable=True, default=50)
     slot_capacity = db.Column(db.Integer, nullable=True, default=15)
     bundles = db.relationship('BookingBundle', back_populates='service', cascade='all, delete-orphan', lazy=True)
+
+    def get_inclusion_items(self) -> list[str]:
+        return _parse_inclusion_items(self.description)
 
 
 class BookingBundle(db.Model):
@@ -270,15 +286,7 @@ class BookingBundle(db.Model):
 
     def get_inclusion_items(self) -> list[str]:
         """Parse description text into clean inclusion checklist lines for Visitor UI."""
-        raw = (self.description or '').strip()
-        if not raw:
-            return []
-        import re as _re
-        lines = [line.strip().lstrip('•*- ').strip() for line in raw.splitlines() if line.strip()]
-        if len(lines) > 1:
-            return [line for line in lines if line]
-        sentences = [part.strip() for part in _re.split(r'(?<=[.!])\s+', raw) if part.strip()]
-        return sentences or [raw]
+        return _parse_inclusion_items(self.description)
 
     def applies_to_service(self, service_id: int) -> bool:
         """True when this bundle covers the given service_id, or covers all services."""

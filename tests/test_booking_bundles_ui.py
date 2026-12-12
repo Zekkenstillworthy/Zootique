@@ -180,6 +180,69 @@ class BookingBundlesUiTestCase(unittest.TestCase):
         self.assertIn("Safari Guided Feeding", html_visitor_bk)
         self.assertIn("Guided Zoo Tour", html_visitor_bk)
 
+    def test_services_inclusion_and_visitor_category_connection(self):
+        self._login(self.admin_id, "zoo_admin")
+        res_add = self.client.get("/animal-farm-admin/services?tab=add")
+        self.assertEqual(res_add.status_code, 200)
+        html_add = res_add.get_data(as_text=True)
+        self.assertIn(">Inclusion</label>", html_add)
+        for cat in (
+            "Animal Interaction",
+            "Guided Tours",
+            "Educational Activities",
+            "Recreational Activities",
+            "Special Experiences",
+        ):
+            self.assertIn(f'value="{cat}"', html_add)
+
+        svc_name = f"Interactive Pony Ride {secrets.token_hex(2)}"
+        res_save = self.client.post(
+            "/animal-farm-admin/services/save",
+            data={
+                "csrf_token": "test-csrf-token",
+                "name": svc_name,
+                "price": "250",
+                "category": "Animal Interaction",
+                "service_status": "Active",
+                "max_guest_capacity": "20",
+                "description": "15-minute guided pony ride\nSafety helmet included",
+            },
+            follow_redirects=False,
+        )
+        self.assertIn(res_save.status_code, (302, 303))
+
+        created_id = None
+        try:
+            with self.app.app_context():
+                saved = Service.query.filter_by(zoo_id=self.zoo_id, name=svc_name).first()
+                self.assertIsNotNone(saved)
+                created_id = saved.id
+                self.assertEqual(saved.category, "Animal Interaction")
+                self.assertEqual(
+                    saved.get_inclusion_items(),
+                    ["15-minute guided pony ride", "Safety helmet included"],
+                )
+
+            self._login(self.visitor_id, "visitor")
+            res_match = self.client.get("/visitor/services?category=Animal+Interaction")
+            self.assertEqual(res_match.status_code, 200)
+            html_match = res_match.get_data(as_text=True)
+            self.assertIn(svc_name, html_match)
+            self.assertIn("Inclusions", html_match)
+            self.assertIn("15-minute guided pony ride", html_match)
+            self.assertIn("Safety helmet included", html_match)
+
+            res_other = self.client.get("/visitor/services?category=Guided+Tours")
+            self.assertEqual(res_other.status_code, 200)
+            self.assertNotIn(svc_name, res_other.get_data(as_text=True))
+        finally:
+            if created_id:
+                with self.app.app_context():
+                    row = db.session.get(Service, created_id)
+                    if row:
+                        db.session.delete(row)
+                        db.session.commit()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -93,18 +93,18 @@ class RemainingFeatureTestCase(unittest.TestCase):
                 session["zoo_id"] = admin.zoo_id
 
             expected_services = (
-                "Family Tour",
-                "Group Tour",
-                "Tour",
-                "Senior Citizen",
-                "Vip Experience",
+                "Animal Interaction",
+                "Guided Tours",
+                "Educational Activities",
+                "Recreational Activities",
+                "Special Experiences",
             )
             expected_promotions = (
-                "Family Tour",
-                "Group Tour",
-                "Tour",
-                "Senior Citizen",
-                "Vip Experience",
+                "Animal Interaction",
+                "Guided Tours",
+                "Educational Activities",
+                "Recreational Activities",
+                "Special Experiences",
                 "Valid For All",
             )
             self.assertEqual(SERVICE_CATEGORY_VALUES, expected_services)

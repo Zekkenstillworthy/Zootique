@@ -1346,12 +1346,21 @@
 
         <!-- ── TAB CONTENT: Available Experiences ── -->
         <div id="content-experience" class="vb-tab-content" role="tabpanel" aria-labelledby="panel-experience">
-          <div class="vb-exp-section-header">
-            <div class="vb-exp-section-title">Available Experiences</div>
-            <div class="vb-exp-section-sub">Choose your preferred experience.</div>
+          <div class="vb-exp-section-header" style="display:flex;align-items:flex-end;justify-content:space-between;gap:0.75rem;flex-wrap:wrap;">
+            <div>
+              <div class="vb-exp-section-title">Available Experiences</div>
+              <div class="vb-exp-section-sub">Choose your preferred experience or filter by category.</div>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;" id="vb-exp-category-pills">
+              <button type="button" class="vb-guest-chip is-selected" data-cat="" onclick="vbFilterExpByCategory('')">All</button>
+              {% for val, label in service_categories or [] %}
+              <button type="button" class="vb-guest-chip" data-cat="{{ val }}" onclick="vbFilterExpByCategory('{{ val|escape }}')">{{ label }}</button>
+              {% endfor %}
+            </div>
           </div>
           <div class="vb-exp-list" id="vb-exp-list">
             {% for service in services %}
+            {% set svc_inclusions = service.get_inclusion_items() %}
             <div class="vb-exp-item{% if selected_service_id == service.id %} is-selected{% endif %}"
                  data-service-id="{{ service.id }}"
                  data-price="{{ service.price or 0 }}"
@@ -1366,9 +1375,21 @@
                      style="accent-color: var(--vb-forest); width: 18px; height: 18px; cursor: pointer; flex-shrink: 0;"
                      onclick="event.stopPropagation(); vbSelectExpById('{{ service.id }}')">
               <div style="flex:1;min-width:0;">
-                <div class="vb-exp-name">{{ service.name }}</div>
-                {% if service.description %}
-                <div class="vb-exp-desc">{{ service.description|truncate(80) }}</div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <span class="vb-exp-name">{{ service.name }}</span>
+                  {% if service.category %}
+                  <span style="font-size:0.72rem;font-weight:700;color:#166534;background:#dcfce7;padding:2px 8px;border-radius:99px;">{{ service.category }}</span>
+                  {% endif %}
+                </div>
+                {% if svc_inclusions %}
+                <ul style="margin:0.35rem 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:2px;">
+                  {% for inc in svc_inclusions[:3] %}
+                  <li style="font-size:0.78rem;color:var(--vb-text-muted);display:flex;align-items:flex-start;gap:5px;">
+                    <i class="fa-solid fa-circle-check" style="color:#16a34a;font-size:0.72rem;margin-top:3px;flex-shrink:0;"></i>
+                    <span>{{ inc }}</span>
+                  </li>
+                  {% endfor %}
+                </ul>
                 {% endif %}
               </div>
               <div class="vb-exp-price" style="text-align:right;">
@@ -1380,6 +1401,17 @@
             <div style="font-size:0.88rem;color:var(--vb-text-muted);padding:1rem;text-align:center;">No experiences available.</div>
             {% endfor %}
           </div>
+          <script>
+          function vbFilterExpByCategory(cat) {
+            document.querySelectorAll('#vb-exp-category-pills [data-cat]').forEach(function(btn) {
+              btn.classList.toggle('is-selected', (btn.getAttribute('data-cat') || '') === cat);
+            });
+            document.querySelectorAll('#vb-exp-list .vb-exp-item').forEach(function(item) {
+              var itemCat = item.getAttribute('data-category') || '';
+              item.style.display = (!cat || itemCat === cat) ? 'flex' : 'none';
+            });
+          }
+          </script>
         </div>
 
         <!-- ── TAB CONTENT: Available Bundles ── -->
