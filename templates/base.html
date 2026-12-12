@@ -846,6 +846,7 @@
 
                 <!-- Bookings Dropdown -->
                 {% set _bookings_active = request.endpoint in ('animal_farm_admin.bookings_crud', 'animal_farm_admin.booking_bundles') %}
+                {% set _bookings_tab = request.args.get('tab', 'list') %}
                 <div class="nav-dropdown">
                     <button
                         class="nav-dropdown-trigger {% if _bookings_active %}active{% endif %}"
@@ -854,9 +855,13 @@
                         <i class="fa-solid fa-chevron-down chevron"></i>
                     </button>
                     <div class="nav-dropdown-menu {% if _bookings_active %}open{% endif %}" id="bookings-dropdown">
-                        <a href="{{ url_for('animal_farm_admin.bookings_crud') }}"
-                            class="nav-dropdown-item {% if request.endpoint == 'animal_farm_admin.bookings_crud' %}active{% endif %}">
-                            <i class="fa-solid fa-ticket"></i> Booking
+                        <a href="{{ url_for('animal_farm_admin.bookings_crud', tab='add') }}"
+                            class="nav-dropdown-item {% if request.endpoint == 'animal_farm_admin.bookings_crud' and _bookings_tab == 'add' %}active{% endif %}">
+                            <i class="fa-solid fa-plus-circle"></i> Add Booking
+                        </a>
+                        <a href="{{ url_for('animal_farm_admin.bookings_crud', tab='list') }}"
+                            class="nav-dropdown-item {% if request.endpoint == 'animal_farm_admin.bookings_crud' and _bookings_tab != 'add' %}active{% endif %}">
+                            <i class="fa-solid fa-list"></i> Booking List
                         </a>
                         <a href="{{ url_for('animal_farm_admin.booking_bundles') }}"
                             class="nav-dropdown-item {% if request.endpoint == 'animal_farm_admin.booking_bundles' %}active{% endif %}">
@@ -1126,6 +1131,7 @@
 
                 <!-- Bookings Dropdown -->
                 {% set _afs_bookings_active = request.endpoint in ('animal_farm_staff.my_bookings', 'animal_farm_admin.bookings_crud', 'animal_farm_admin.booking_bundles', 'animal_farm_staff.ticket_scanner') %}
+                {% set _afs_bookings_tab = request.args.get('tab', 'list') %}
                 <div class="nav-dropdown">
                     <button
                         class="nav-dropdown-trigger {% if _afs_bookings_active %}active{% endif %}"
@@ -1134,9 +1140,13 @@
                         <i class="fa-solid fa-chevron-down chevron"></i>
                     </button>
                     <div class="nav-dropdown-menu {% if _afs_bookings_active %}open{% endif %}" id="afs-bookings-dropdown">
-                        <a href="{{ url_for('animal_farm_staff.my_bookings') }}"
-                            class="nav-dropdown-item {% if request.endpoint in ('animal_farm_staff.my_bookings', 'animal_farm_admin.bookings_crud') %}active{% endif %}">
-                            <i class="fa-solid fa-ticket"></i> Booking
+                        <a href="{{ url_for('animal_farm_staff.my_bookings', tab='add') }}"
+                            class="nav-dropdown-item {% if request.endpoint in ('animal_farm_staff.my_bookings', 'animal_farm_admin.bookings_crud') and _afs_bookings_tab == 'add' %}active{% endif %}">
+                            <i class="fa-solid fa-plus-circle"></i> Add Booking
+                        </a>
+                        <a href="{{ url_for('animal_farm_staff.my_bookings', tab='list') }}"
+                            class="nav-dropdown-item {% if request.endpoint in ('animal_farm_staff.my_bookings', 'animal_farm_admin.bookings_crud') and _afs_bookings_tab != 'add' %}active{% endif %}">
+                            <i class="fa-solid fa-list"></i> Booking List
                         </a>
                         <a href="{{ url_for('animal_farm_admin.booking_bundles') }}"
                             class="nav-dropdown-item {% if request.endpoint == 'animal_farm_admin.booking_bundles' %}active{% endif %}">
@@ -1835,7 +1845,8 @@
 
                 if (tab && (tab === 'add' || tab === 'list' || tab === 'funfacts')) {
                     let dropdownToOpen = null;
-                    if (currentUrl.includes('/services')) dropdownToOpen = document.getElementById('afs-services-dropdown') || document.getElementById('services-dropdown');
+                    if (currentUrl.includes('/bookings')) dropdownToOpen = document.getElementById('afs-bookings-dropdown') || document.getElementById('bookings-dropdown');
+                    else if (currentUrl.includes('/services')) dropdownToOpen = document.getElementById('afs-services-dropdown') || document.getElementById('services-dropdown');
                     else if (currentUrl.includes('/events')) dropdownToOpen = document.getElementById('afs-events-dropdown') || document.getElementById('events-dropdown');
                     else if (currentUrl.includes('/promotions')) dropdownToOpen = document.getElementById('afs-promotions-dropdown') || document.getElementById('promotions-dropdown');
                     else if (currentUrl.includes('/animals')) dropdownToOpen = document.getElementById('afs-animals-dropdown') || document.getElementById('animals-dropdown');

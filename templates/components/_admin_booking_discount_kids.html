@@ -1,0 +1,487 @@
+{% macro guest_discount_and_kids_panel(prefix='ab', allow_custom_rate=true) %}
+<div class="zk-guest-opts" data-prefix="{{ prefix }}">
+  <input type="hidden" name="auto_calculate" id="{{ prefix }}AutoCalc" value="1">
+
+  <!-- PWD / Senior Citizen Discount -->
+  <div class="zk-opt-card" id="{{ prefix }}PwdCard">
+    <div class="zk-opt-head">
+      <label class="zk-check-wrap" for="{{ prefix }}PwdEnabled">
+        <input type="checkbox" id="{{ prefix }}PwdEnabled" name="pwd_senior_enabled" value="1" class="zk-checkbox">
+        <span class="zk-opt-title">
+          <i class="fa-solid fa-wheelchair" style="color:var(--primary,#1a4f32); margin-right:5px;"></i>
+          PWD / Senior Citizen Discount
+        </span>
+      </label>
+      <span class="zk-pill zk-pill-green" id="{{ prefix }}PwdBadge">20% Off Eligible Guest</span>
+    </div>
+
+    <div class="zk-opt-body" id="{{ prefix }}PwdFields" style="display:none;">
+      <div class="zf-grid-2" style="gap:10px; margin-top:10px;">
+        <div class="zf-field">
+          <label class="sa-modal-label zf-label" for="{{ prefix }}PwdCount">PWD / Senior Guests</label>
+          <input type="number" id="{{ prefix }}PwdCount" name="pwd_senior_count" class="zf-control" min="0" value="0">
+        </div>
+        {% if allow_custom_rate %}
+        <div class="zf-field">
+          <label class="sa-modal-label zf-label" for="{{ prefix }}PwdRate">Discount Rate (%)</label>
+          <input type="number" id="{{ prefix }}PwdRate" name="pwd_senior_rate" class="zf-control" min="0" max="100" step="0.5" value="20">
+        </div>
+        {% else %}
+        <input type="hidden" id="{{ prefix }}PwdRate" name="pwd_senior_rate" value="20">
+        {% endif %}
+        <div class="zf-field zf-full">
+          <label class="sa-modal-label zf-label" for="{{ prefix }}PwdId">PWD / Senior ID Number (Optional)</label>
+          <input type="text" id="{{ prefix }}PwdId" name="pwd_senior_id" class="zf-control" placeholder="e.g. OSCA ID / PWD ID #">
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Kids Age & Height -->
+  <div class="zk-opt-card" id="{{ prefix }}KidsCard" style="margin-top:10px;">
+    <div class="zk-opt-head">
+      <label class="zk-check-wrap" for="{{ prefix }}KidsEnabled">
+        <input type="checkbox" id="{{ prefix }}KidsEnabled" name="kids_enabled" value="1" class="zk-checkbox">
+        <span class="zk-opt-title">
+          <i class="fa-solid fa-child-reaching" style="color:var(--primary,#1a4f32); margin-right:5px;"></i>
+          Kids Booking (Age &amp; Height)
+        </span>
+      </label>
+      <span class="zk-pill zk-pill-amber" id="{{ prefix }}KidsBadge">Age &amp; Height Tiered</span>
+    </div>
+
+    <div class="zk-opt-body" id="{{ prefix }}KidsFields" style="display:none;">
+      <div class="zk-tier-legend">
+        <span><strong>Under 3 ft (&lt; 91 cm):</strong> Free Entry</span>
+        <span><strong>3–4 ft (91–122 cm):</strong> 50% Kid Rate</span>
+        <span><strong>Over 4 ft:</strong> Regular Rate</span>
+      </div>
+      <div class="zf-field" style="margin-top:10px; max-width:220px;">
+        <label class="sa-modal-label zf-label" for="{{ prefix }}KidsCount">Number of Kids</label>
+        <input type="number" id="{{ prefix }}KidsCount" name="kids_count" class="zf-control" min="0" value="0">
+      </div>
+      <div id="{{ prefix }}KidsRows" class="zk-kids-rows"></div>
+    </div>
+  </div>
+
+  <!-- Live Breakdown Preview -->
+  <div class="zk-price-preview" id="{{ prefix }}PricingPreview" style="display:none;">
+    <div class="zk-preview-line" id="{{ prefix }}PricingSummaryText"></div>
+    <div class="zk-preview-total" id="{{ prefix }}PricingTotalText"></div>
+  </div>
+</div>
+{% endmacro %}
+
+{% macro guest_discount_and_kids_assets() %}
+<style>
+.zk-guest-opts { margin-top: 10px; }
+.zk-opt-card {
+  border: 1.5px solid var(--border, #e2e8f0);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: #f8fafc;
+}
+.zk-opt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.zk-check-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--text, #1e293b);
+  margin: 0;
+}
+.zk-checkbox {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary, #1a4f32);
+  cursor: pointer;
+}
+.zk-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 99px;
+  white-space: nowrap;
+}
+.zk-pill-green { background: #dcfce7; color: #166534; }
+.zk-pill-amber { background: #fef3c7; color: #92400e; }
+.zk-tier-legend {
+  margin-top: 8px;
+  padding: 7px 10px;
+  background: #ffffff;
+  border: 1px dashed #cbd5e1;
+  border-radius: 8px;
+  font-size: 11px;
+  color: var(--text-muted, #475569);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.zk-kids-rows {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+.zk-kid-row {
+  background: #ffffff;
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 8px;
+  padding: 9px 10px;
+}
+.zk-kid-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--primary, #1a4f32);
+}
+.zk-kid-row-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr 92px;
+  gap: 8px;
+}
+.zk-price-preview {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #ecfdf5;
+  border: 1.5px solid #86efac;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.zk-preview-line { font-size: 12px; color: #166534; font-weight: 600; }
+.zk-preview-total { font-size: 15px; font-weight: 800; color: #14532d; }
+@media (max-width: 560px) {
+  .zk-kid-row-grid { grid-template-columns: 1fr; }
+}
+</style>
+
+<script>
+(function() {
+  if (window.initBookingGuestWidget) return;
+
+  function classifyKid(ageVal, heightVal, unit) {
+    var age = parseFloat(ageVal);
+    var h = parseFloat(heightVal);
+    var u = (unit || 'ft').toLowerCase() === 'cm' ? 'cm' : 'ft';
+    var hFt = NaN;
+    var hCm = NaN;
+    if (Number.isFinite(h) && h > 0) {
+      if (u === 'ft') {
+        hFt = h;
+        hCm = h * 30.48;
+      } else {
+        hCm = h;
+        hFt = h / 30.48;
+      }
+    }
+    var tierLabel = 'Enter age & height';
+    var discountPct = 0;
+    if (Number.isFinite(hFt)) {
+      if (hFt < 3.0) {
+        tierLabel = hFt.toFixed(2) + ' ft (' + hCm.toFixed(1) + ' cm) • Free Entry (100% off)';
+        discountPct = 100;
+      } else if (hFt <= 4.0) {
+        tierLabel = hFt.toFixed(2) + ' ft (' + hCm.toFixed(1) + ' cm) • Kids Rate (50% off)';
+        discountPct = 50;
+      } else {
+        tierLabel = hFt.toFixed(2) + ' ft (' + hCm.toFixed(1) + ' cm) • Regular Rate';
+        discountPct = 0;
+      }
+    } else if (Number.isFinite(age)) {
+      if (age <= 3) {
+        tierLabel = 'Age ' + age + ' • Free Entry (100% off)';
+        discountPct = 100;
+      } else if (age <= 12) {
+        tierLabel = 'Age ' + age + ' • Kids Rate (50% off)';
+        discountPct = 50;
+      } else {
+        tierLabel = 'Age ' + age + ' • Regular Rate';
+        discountPct = 0;
+      }
+    }
+    return { tierLabel: tierLabel, discountPct: discountPct };
+  }
+
+  window.initBookingGuestWidget = function(config) {
+    var p = config.prefix;
+    var guestsInput = document.getElementById(config.guestsId);
+    var serviceSelect = document.getElementById(config.serviceId);
+    var amountInput = document.getElementById(config.amountId);
+
+    var autoCalcInput = document.getElementById(p + 'AutoCalc');
+    var pwdChk = document.getElementById(p + 'PwdEnabled');
+    var pwdFields = document.getElementById(p + 'PwdFields');
+    var pwdCountInput = document.getElementById(p + 'PwdCount');
+    var pwdRateInput = document.getElementById(p + 'PwdRate');
+    var pwdIdInput = document.getElementById(p + 'PwdId');
+    var pwdBadge = document.getElementById(p + 'PwdBadge');
+
+    var kidsChk = document.getElementById(p + 'KidsEnabled');
+    var kidsFields = document.getElementById(p + 'KidsFields');
+    var kidsCountInput = document.getElementById(p + 'KidsCount');
+    var kidsRowsContainer = document.getElementById(p + 'KidsRows');
+    var kidsBadge = document.getElementById(p + 'KidsBadge');
+
+    var previewBox = document.getElementById(p + 'PricingPreview');
+    var previewSummary = document.getElementById(p + 'PricingSummaryText');
+    var previewTotal = document.getElementById(p + 'PricingTotalText');
+
+    var manualOverride = false;
+
+    function getUnitPrice() {
+      if (!serviceSelect) return 0;
+      var opt = serviceSelect.selectedOptions ? serviceSelect.selectedOptions[0] : null;
+      return opt ? (parseFloat(opt.getAttribute('data-price') || '0') || 0) : 0;
+    }
+
+    function getGuests() {
+      return Math.max(1, parseInt((guestsInput && guestsInput.value) || '1', 10) || 1);
+    }
+
+    function snapshotKidRows() {
+      if (!kidsRowsContainer) return [];
+      var rows = [];
+      kidsRowsContainer.querySelectorAll('.zk-kid-row').forEach(function(row) {
+        var ageEl = row.querySelector('input[name="kid_age"]');
+        var hEl = row.querySelector('input[name="kid_height"]');
+        var uEl = row.querySelector('select[name="kid_height_unit"]');
+        rows.push({
+          age: ageEl ? ageEl.value : '',
+          height: hEl ? hEl.value : '',
+          height_unit: uEl ? uEl.value : 'ft'
+        });
+      });
+      return rows;
+    }
+
+    function renderKidRows(count, presetProfiles) {
+      if (!kidsRowsContainer) return;
+      var existing = Array.isArray(presetProfiles) ? presetProfiles : snapshotKidRows();
+      kidsRowsContainer.innerHTML = '';
+      for (var i = 0; i < count; i++) {
+        var data = existing[i] || {};
+        var ageVal = data.age !== undefined && data.age !== null ? String(data.age) : '';
+        var hVal = data.height !== undefined && data.height !== null
+          ? String(data.height)
+          : (data.height_value !== undefined && data.height_value !== null ? String(data.height_value) : '');
+        var uVal = (data.height_unit || 'ft').toLowerCase() === 'cm' ? 'cm' : 'ft';
+
+        var row = document.createElement('div');
+        row.className = 'zk-kid-row';
+        row.innerHTML =
+          '<div class="zk-kid-row-head">' +
+            '<span>Kid #' + (i + 1) + '</span>' +
+            '<span class="zk-pill zk-pill-amber js-kid-tier">Enter age &amp; height</span>' +
+          '</div>' +
+          '<div class="zk-kid-row-grid">' +
+            '<div>' +
+              '<label class="sa-modal-label zf-label">Age (yrs)</label>' +
+              '<input type="number" name="kid_age" min="0" max="17" step="1" class="zf-control js-kid-age" placeholder="e.g. 5" required value="' + ageVal.replace(/"/g, '&quot;') + '">' +
+            '</div>' +
+            '<div>' +
+              '<label class="sa-modal-label zf-label">Height</label>' +
+              '<input type="number" name="kid_height" min="0.1" step="0.01" class="zf-control js-kid-height" placeholder="e.g. 2.8" required value="' + hVal.replace(/"/g, '&quot;') + '">' +
+            '</div>' +
+            '<div>' +
+              '<label class="sa-modal-label zf-label">Unit</label>' +
+              '<select name="kid_height_unit" class="zf-control js-kid-unit">' +
+                '<option value="ft"' + (uVal === 'ft' ? ' selected' : '') + '>ft</option>' +
+                '<option value="cm"' + (uVal === 'cm' ? ' selected' : '') + '>cm</option>' +
+              '</select>' +
+            '</div>' +
+          '</div>';
+
+        kidsRowsContainer.appendChild(row);
+        row.querySelectorAll('input, select').forEach(function(el) {
+          el.addEventListener('input', function() {
+            manualOverride = false;
+            if (autoCalcInput) autoCalcInput.value = '1';
+            recompute();
+          });
+          el.addEventListener('change', function() {
+            manualOverride = false;
+            if (autoCalcInput) autoCalcInput.value = '1';
+            recompute();
+          });
+        });
+      }
+    }
+
+    function enforceCounts() {
+      var guests = getGuests();
+      var pwdCount = pwdChk && pwdChk.checked ? Math.max(0, parseInt((pwdCountInput && pwdCountInput.value) || '0', 10) || 0) : 0;
+      var kidsCount = kidsChk && kidsChk.checked ? Math.max(0, parseInt((kidsCountInput && kidsCountInput.value) || '0', 10) || 0) : 0;
+
+      if (pwdCount > guests) pwdCount = guests;
+      if (pwdCount + kidsCount > guests) {
+        kidsCount = Math.max(0, guests - pwdCount);
+      }
+      if (pwdCountInput) {
+        pwdCountInput.max = Math.max(0, guests - kidsCount);
+        pwdCountInput.value = String(pwdCount);
+      }
+      if (kidsCountInput) {
+        kidsCountInput.max = Math.max(0, guests - pwdCount);
+        kidsCountInput.value = String(kidsCount);
+      }
+      if (kidsRowsContainer && kidsRowsContainer.children.length !== kidsCount) {
+        renderKidRows(kidsCount);
+      }
+    }
+
+    function recompute() {
+      enforceCounts();
+      var guests = getGuests();
+      var unitPrice = getUnitPrice();
+      var baseTotal = unitPrice * guests;
+      var pwdCount = (pwdChk && pwdChk.checked) ? (parseInt((pwdCountInput && pwdCountInput.value) || '0', 10) || 0) : 0;
+      var pwdRate = parseFloat((pwdRateInput && pwdRateInput.value) || '20');
+      if (!Number.isFinite(pwdRate) || pwdRate < 0) pwdRate = 0;
+      if (pwdRate > 100) pwdRate = 100;
+
+      var pwdDiscount = pwdCount > 0 ? (unitPrice * pwdCount * pwdRate / 100) : 0;
+      var kidsDiscount = 0;
+      var kidsCount = 0;
+      if (kidsChk && kidsChk.checked && kidsRowsContainer) {
+        kidsRowsContainer.querySelectorAll('.zk-kid-row').forEach(function(row) {
+          kidsCount++;
+          var ageEl = row.querySelector('.js-kid-age');
+          var hEl = row.querySelector('.js-kid-height');
+          var uEl = row.querySelector('.js-kid-unit');
+          var tierEl = row.querySelector('.js-kid-tier');
+          var info = classifyKid(ageEl ? ageEl.value : '', hEl ? hEl.value : '', uEl ? uEl.value : 'ft');
+          if (tierEl) tierEl.textContent = info.tierLabel;
+          if (unitPrice > 0 && info.discountPct > 0) {
+            kidsDiscount += unitPrice * info.discountPct / 100;
+          }
+        });
+      }
+
+      if (pwdBadge) {
+        pwdBadge.textContent = pwdCount > 0 && pwdDiscount > 0
+          ? (pwdCount + ' × ' + pwdRate + '% (-₱' + pwdDiscount.toFixed(2) + ')')
+          : (pwdRate + '% Off Eligible Guest');
+      }
+      if (kidsBadge) {
+        kidsBadge.textContent = kidsCount > 0
+          ? (kidsCount + ' Kid(s)' + (kidsDiscount > 0 ? ' (-₱' + kidsDiscount.toFixed(2) + ')' : ''))
+          : 'Age & Height Tiered';
+      }
+
+      var finalTotal = Math.max(0, baseTotal - pwdDiscount - kidsDiscount);
+      if (unitPrice > 0) {
+        if (!manualOverride && amountInput) {
+          amountInput.value = finalTotal.toFixed(2);
+          if (autoCalcInput) autoCalcInput.value = '1';
+        }
+        if (previewBox && previewSummary && previewTotal) {
+          previewBox.style.display = 'flex';
+          var parts = ['Base: ₱' + baseTotal.toFixed(2) + ' (' + guests + ' guest' + (guests > 1 ? 's' : '') + ')'];
+          if (pwdDiscount > 0) parts.push('PWD/Senior: -₱' + pwdDiscount.toFixed(2));
+          if (kidsDiscount > 0) parts.push('Kids: -₱' + kidsDiscount.toFixed(2));
+          previewSummary.textContent = parts.join(' • ');
+          previewTotal.textContent = 'Total: ₱' + finalTotal.toFixed(2);
+        }
+      } else if (previewBox) {
+        previewBox.style.display = 'none';
+      }
+    }
+
+    if (amountInput) {
+      amountInput.addEventListener('input', function() {
+        manualOverride = true;
+        if (autoCalcInput) autoCalcInput.value = '0';
+      });
+    }
+    [guestsInput, serviceSelect].forEach(function(el) {
+      if (!el) return;
+      el.addEventListener('input', function() { manualOverride = false; if (autoCalcInput) autoCalcInput.value = '1'; recompute(); });
+      el.addEventListener('change', function() { manualOverride = false; if (autoCalcInput) autoCalcInput.value = '1'; recompute(); });
+    });
+
+    if (pwdChk) {
+      pwdChk.addEventListener('change', function() {
+        if (pwdFields) pwdFields.style.display = pwdChk.checked ? 'block' : 'none';
+        if (pwdChk.checked && pwdCountInput && (parseInt(pwdCountInput.value || '0', 10) || 0) === 0) {
+          pwdCountInput.value = '1';
+        }
+        if (!pwdChk.checked && pwdCountInput) pwdCountInput.value = '0';
+        manualOverride = false;
+        if (autoCalcInput) autoCalcInput.value = '1';
+        recompute();
+      });
+    }
+    if (pwdCountInput) {
+      pwdCountInput.addEventListener('input', function() { manualOverride = false; if (autoCalcInput) autoCalcInput.value = '1'; recompute(); });
+    }
+    if (pwdRateInput) {
+      pwdRateInput.addEventListener('input', function() { manualOverride = false; if (autoCalcInput) autoCalcInput.value = '1'; recompute(); });
+    }
+
+    if (kidsChk) {
+      kidsChk.addEventListener('change', function() {
+        if (kidsFields) kidsFields.style.display = kidsChk.checked ? 'block' : 'none';
+        if (kidsChk.checked && kidsCountInput && (parseInt(kidsCountInput.value || '0', 10) || 0) === 0) {
+          kidsCountInput.value = '1';
+        }
+        if (!kidsChk.checked && kidsCountInput) {
+          kidsCountInput.value = '0';
+          renderKidRows(0);
+        }
+        manualOverride = false;
+        if (autoCalcInput) autoCalcInput.value = '1';
+        recompute();
+      });
+    }
+    if (kidsCountInput) {
+      kidsCountInput.addEventListener('input', function() { manualOverride = false; if (autoCalcInput) autoCalcInput.value = '1'; recompute(); });
+    }
+
+    return {
+      loadFromBreakdown: function(breakdown, isEditMode) {
+        manualOverride = Boolean(isEditMode);
+        if (autoCalcInput) autoCalcInput.value = isEditMode ? '0' : '1';
+        var pb = breakdown && typeof breakdown === 'object' ? breakdown : {};
+        var pwd = pb.pwd_senior || {};
+        var kids = pb.kids || {};
+
+        var hasPwd = Boolean(pwd.count && Number(pwd.count) > 0);
+        if (pwdChk) pwdChk.checked = hasPwd;
+        if (pwdFields) pwdFields.style.display = hasPwd ? 'block' : 'none';
+        if (pwdCountInput) pwdCountInput.value = hasPwd ? String(pwd.count) : '0';
+        if (pwdRateInput) pwdRateInput.value = hasPwd && pwd.rate_percent !== undefined ? String(pwd.rate_percent) : '20';
+        if (pwdIdInput) pwdIdInput.value = pwd.id_reference || '';
+
+        var profiles = Array.isArray(kids.profiles) ? kids.profiles : [];
+        var hasKids = profiles.length > 0 || Boolean(kids.count && Number(kids.count) > 0);
+        var kCount = hasKids ? (profiles.length || Number(kids.count || 0)) : 0;
+        if (kidsChk) kidsChk.checked = hasKids;
+        if (kidsFields) kidsFields.style.display = hasKids ? 'block' : 'none';
+        if (kidsCountInput) kidsCountInput.value = String(kCount);
+        renderKidRows(kCount, profiles);
+        recompute();
+      },
+      reset: function() {
+        this.loadFromBreakdown({}, false);
+      },
+      recompute: recompute
+    };
+  };
+})();
+</script>
+{% endmacro %}

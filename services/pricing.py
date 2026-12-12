@@ -26,6 +26,10 @@ def guest_limits(*, service: Service, bundle: BookingBundle | None = None) -> tu
     return minimum, max(minimum, maximum)
 
 
+DEFAULT_PWD_SENIOR_DISCOUNT_PERCENT = 20.0
+CM_PER_FOOT = Decimal("30.48")
+
+
 @dataclass(frozen=True)
 class PriceLine:
     name: str
@@ -43,16 +47,156 @@ class PriceBreakdown:
     loyalty_discount: float
     total: float
     currency: str = "PHP"
+    pwd_senior_discount: float = 0.0
+    kids_discount: float = 0.0
+    pwd_senior_info: dict | None = None
+    kids_info: dict | None = None
 
     def as_dict(self) -> dict:
-        return {
+        data = {
             "lines": [asdict(line) for line in self.lines],
             "subtotal": self.subtotal,
             "discount": self.discount,
             "loyalty_discount": self.loyalty_discount,
             "total": self.total,
             "currency": self.currency,
+            "pwd_senior_discount": self.pwd_senior_discount,
+            "kids_discount": self.kids_discount,
         }
+        if self.pwd_senior_info:
+            data["pwd_senior"] = self.pwd_senior_info
+        if self.kids_info:
+            data["kids"] = self.kids_info
+        return data
+
+
+def classify_kid_guest(*, age: int | float | None = None, height_value: float | None = None, height_unit: str = "cm") -> dict:
+    """Classify a child guest by age and height into ft/cm metrics and admission tier."""
+    parsed_age = None
+    if age is not None and str(age).strip() != "":
+        parsed_age = float(age)
+        if parsed_age < 0 or parsed_age > 17:
+            raise PricingError("Kid age must be between 0 and 17 years.")
+
+    unit = (height_unit or "cm").strip().lower()
+    if unit not in {"cm", "ft"}:
+        unit = "cm"
+
+    height_cm = None
+    height_ft = None
+    if height_value is not None and str(height_value).strip() != "":
+        h_dec = Decimal(str(height_value))
+        if h_dec <= 0 or h_dec > (Decimal("250") if unit == "cm" else Decimal("8.5")):
+            raise PricingError("Kid height must be a realistic positive measurement.")
+        if unit == "ft":
+            height_ft = float(h_dec.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+            height_cm = float((h_dec * CM_PER_FOOT).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+        else:
+            height_cm = float(h_dec.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+            height_ft = float((h_dec / CM_PER_FOOT).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+    if (height_ft is not None and height_ft < 3.0) or (height_ft is None and parsed_age is not None and parsed_age <= 3):
+        tier = "infant_free"
+        tier_label = "Below 3 ft / Infant (Free Entry)"
+        discount_percent = 100.0
+    elif (height_ft is not None and height_ft <= 4.0) or (height_ft is None and parsed_age is not None and parsed_age <= 12):
+        tier = "kid_discount"
+        tier_label = "Kids Rate (3–4 ft / 50% off)"
+        discount_percent = 50.0
+    else:
+        tier = "kid_regular"
+        tier_label = "Youth Regular Rate (Over 4 ft)"
+        discount_percent = 0.0
+
+    return {
+        "age": int(parsed_age) if parsed_age is not None and parsed_age.is_integer() else parsed_age,
+        "height_value": height_ft if unit == "ft" else height_cm,
+        "height_unit": unit,
+        "height_ft": height_ft,
+        "height_cm": height_cm,
+        "tier": tier,
+        "tier_label": tier_label,
+        "discount_percent": discount_percent,
+    }
+
+
+def extract_guest_options(mapping, guests: int, *, allow_custom_pwd_rate: bool = False) -> dict:
+    """Parse PWD/Senior Citizen discount and Kids Age & Height fields from form/query params."""
+    def _get(key: str, default: str = "") -> str:
+        val = mapping.get(key)
+        return str(val).strip() if val is not None else default
+
+    def _getlist(key: str) -> list[str]:
+        if hasattr(mapping, "getlist"):
+            return [str(v).strip() for v in mapping.getlist(key)]
+        raw = mapping.get(key)
+        if isinstance(raw, list):
+            return [str(v).strip() for v in raw]
+        return [str(raw).strip()] if raw is not None and str(raw).strip() else []
+
+    pwd_flag = _get("pwd_senior_enabled").lower() in {"1", "true", "on", "yes"}
+    raw_pwd_count = _get("pwd_senior_count")
+    try:
+        pwd_senior_count = int(raw_pwd_count) if raw_pwd_count else (1 if pwd_flag else 0)
+    except ValueError as exc:
+        raise PricingError("PWD/Senior guest count must be a whole number.") from exc
+    if pwd_senior_count < 0:
+        raise PricingError("PWD/Senior guest count cannot be negative.")
+    if not pwd_flag and not raw_pwd_count:
+        pwd_senior_count = 0
+
+    pwd_rate = DEFAULT_PWD_SENIOR_DISCOUNT_PERCENT
+    if allow_custom_pwd_rate and _get("pwd_senior_rate"):
+        try:
+            pwd_rate = float(_get("pwd_senior_rate"))
+        except ValueError as exc:
+            raise PricingError("PWD/Senior discount rate must be numeric.") from exc
+        if pwd_rate < 0 or pwd_rate > 100:
+            raise PricingError("PWD/Senior discount rate must be between 0% and 100%.")
+    pwd_id_ref = _get("pwd_senior_id")[:120]
+
+    kids_flag = _get("kids_enabled").lower() in {"1", "true", "on", "yes"}
+    raw_kids_count = _get("kids_count")
+    ages = _getlist("kid_age")
+    heights = _getlist("kid_height")
+    units = _getlist("kid_height_unit")
+
+    try:
+        kids_count = int(raw_kids_count) if raw_kids_count else (max(len(ages), 1) if kids_flag else 0)
+    except ValueError as exc:
+        raise PricingError("Kids count must be a whole number.") from exc
+    if kids_count < 0:
+        raise PricingError("Kids count cannot be negative.")
+    if not kids_flag and not raw_kids_count and not ages and not heights:
+        kids_count = 0
+
+    if pwd_senior_count + kids_count > guests:
+        raise PricingError(
+            f"Combined PWD/Senior ({pwd_senior_count}) and Kids ({kids_count}) cannot exceed total guests ({guests})."
+        )
+
+    kid_profiles: list[dict] = []
+    for idx in range(kids_count):
+        raw_age = ages[idx] if idx < len(ages) else ""
+        raw_height = heights[idx] if idx < len(heights) else ""
+        raw_unit = units[idx] if idx < len(units) else "ft"
+        if raw_age == "" and raw_height == "":
+            raise PricingError(f"Please enter age and height for kid #{idx + 1}.")
+        profile = classify_kid_guest(
+            age=float(raw_age) if raw_age != "" else None,
+            height_value=float(raw_height) if raw_height != "" else None,
+            height_unit=raw_unit or "ft",
+        )
+        profile["index"] = idx + 1
+        kid_profiles.append(profile)
+
+    return {
+        "pwd_senior_count": pwd_senior_count,
+        "pwd_senior_rate": pwd_rate,
+        "pwd_senior_id": pwd_id_ref,
+        "kids_count": kids_count,
+        "kid_profiles": kid_profiles,
+    }
 
 
 def _money(value: Decimal) -> float:
@@ -83,11 +227,22 @@ def calculate_booking_price(
     loyalty_points: int = 0,
     user: User | None = None,
     visit_date: date | None = None,
+    pwd_senior_count: int = 0,
+    pwd_senior_rate: float = DEFAULT_PWD_SENIOR_DISCOUNT_PERCENT,
+    pwd_senior_id: str = "",
+    kid_profiles: list[dict] | None = None,
 ) -> PriceBreakdown:
     if not service or service.price is None or float(service.price) < 0:
         raise PricingError("Service price is invalid.")
     if guests < 1:
         raise PricingError("Guests must be at least one.")
+    if pwd_senior_count < 0:
+        raise PricingError("PWD/Senior guest count cannot be negative.")
+    if pwd_senior_rate < 0 or pwd_senior_rate > 100:
+        raise PricingError("PWD/Senior discount rate must be between 0% and 100%.")
+    normalized_kids = list(kid_profiles or [])
+    if pwd_senior_count + len(normalized_kids) > guests:
+        raise PricingError("Combined PWD/Senior and Kids count cannot exceed total guests.")
     if bundle:
         if not bundle.is_active or bundle.zoo_id != service.zoo_id:
             raise PricingError("The selected bundle is unavailable for this service.")
@@ -134,8 +289,44 @@ def calculate_booking_price(
             )
         )
 
-    subtotal = base_amount - bundle_discount
+    net_base_amount = base_amount - bundle_discount
+    subtotal = net_base_amount
     discount = bundle_discount
+    per_guest_share = net_base_amount / Decimal(str(guests)) if guests > 0 else Decimal("0")
+
+    pwd_senior_discount = Decimal("0")
+    pwd_senior_info = None
+    if pwd_senior_count > 0:
+        pwd_senior_discount = min(
+            subtotal,
+            per_guest_share * Decimal(str(pwd_senior_count)) * Decimal(str(pwd_senior_rate)) / Decimal("100"),
+        )
+        discount += pwd_senior_discount
+        subtotal -= pwd_senior_discount
+        pwd_senior_info = {
+            "applied": True,
+            "count": int(pwd_senior_count),
+            "rate_percent": float(pwd_senior_rate),
+            "discount_amount": _money(pwd_senior_discount),
+            "id_reference": (pwd_senior_id or "").strip(),
+        }
+
+    kids_discount = Decimal("0")
+    kids_info = None
+    if normalized_kids:
+        for profile in normalized_kids:
+            pct = Decimal(str(profile.get("discount_percent", 0) or 0))
+            if pct > 0 and subtotal > 0:
+                kid_disc = min(subtotal, per_guest_share * pct / Decimal("100"))
+                kids_discount += kid_disc
+                subtotal -= kid_disc
+        discount += kids_discount
+        kids_info = {
+            "count": len(normalized_kids),
+            "discount_amount": _money(kids_discount),
+            "profiles": normalized_kids,
+        }
+
     for add_on in add_ons or []:
         if (
             not add_on
@@ -187,4 +378,75 @@ def calculate_booking_price(
     if total < 0:
         raise PricingError("Final price cannot be negative.")
     pre_promotion_subtotal = sum(Decimal(str(line.total)) for line in lines)
-    return PriceBreakdown(tuple(lines), _money(pre_promotion_subtotal), _money(discount), _money(loyalty_discount), _money(total))
+    return PriceBreakdown(
+        tuple(lines),
+        _money(pre_promotion_subtotal),
+        _money(discount),
+        _money(loyalty_discount),
+        _money(total),
+        pwd_senior_discount=_money(pwd_senior_discount),
+        kids_discount=_money(kids_discount),
+        pwd_senior_info=pwd_senior_info,
+        kids_info=kids_info,
+    )
+
+
+def compute_admin_booking_pricing(
+    form_data,
+    *,
+    service: Service | None,
+    guests: int,
+    amount_raw: str = "",
+) -> tuple[float | None, dict | None]:
+    """Calculate admin/staff booking amount and pricing_breakdown with PWD/Senior and Kids rules."""
+    guest_opts = extract_guest_options(form_data, guests, allow_custom_pwd_rate=True)
+    has_guest_meta = bool(guest_opts["pwd_senior_count"] or guest_opts["kid_profiles"])
+    auto_calc = str(form_data.get("auto_calculate") or "").strip() == "1"
+
+    pricing_breakdown = None
+    computed_amount = None
+    if service is not None:
+        breakdown = calculate_booking_price(
+            service=service,
+            guests=guests,
+            pwd_senior_count=guest_opts["pwd_senior_count"],
+            pwd_senior_rate=guest_opts["pwd_senior_rate"],
+            pwd_senior_id=guest_opts["pwd_senior_id"],
+            kid_profiles=guest_opts["kid_profiles"],
+        )
+        pricing_breakdown = breakdown.as_dict()
+        computed_amount = breakdown.total
+    elif has_guest_meta:
+        pricing_breakdown = {"currency": "PHP"}
+        if guest_opts["pwd_senior_count"] > 0:
+            pricing_breakdown["pwd_senior"] = {
+                "applied": True,
+                "count": int(guest_opts["pwd_senior_count"]),
+                "rate_percent": float(guest_opts["pwd_senior_rate"]),
+                "discount_amount": 0.0,
+                "id_reference": guest_opts["pwd_senior_id"],
+            }
+        if guest_opts["kid_profiles"]:
+            pricing_breakdown["kids"] = {
+                "count": len(guest_opts["kid_profiles"]),
+                "discount_amount": 0.0,
+                "profiles": guest_opts["kid_profiles"],
+            }
+
+    final_amount = None
+    cleaned_amount = (amount_raw or "").strip()
+    if auto_calc and computed_amount is not None:
+        final_amount = computed_amount
+    elif cleaned_amount:
+        try:
+            final_amount = float(cleaned_amount)
+        except ValueError as exc:
+            raise PricingError("Amount must be a valid number.") from exc
+        if final_amount < 0:
+            raise PricingError("Amount cannot be negative.")
+        if pricing_breakdown is not None and computed_amount is not None and abs(final_amount - computed_amount) > 0.01:
+            pricing_breakdown["manual_override_amount"] = round(final_amount, 2)
+    elif computed_amount is not None:
+        final_amount = computed_amount
+
+    return final_amount, pricing_breakdown

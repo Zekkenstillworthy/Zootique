@@ -1840,6 +1840,48 @@
             <a href="#" id="use-max-points" style="font-size:0.76rem;color:var(--vb-forest);font-weight:700;text-decoration:underline;">Use max</a>
           </div>
         </div>
+
+        <!-- Guest Eligibility: PWD/Senior Citizen Discount & Kids Age/Height -->
+        <div class="vb-top-fields" style="margin-top:0.75rem; align-items:flex-start;">
+          <!-- PWD / Senior Citizen Discount -->
+          <div class="vb-field-group" style="flex:1;min-width:260px;background:#ffffff;border:1.5px solid var(--vb-border);border-radius:14px;padding:0.85rem 1rem;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <label for="vb_pwd_enabled" style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-weight:800;font-size:0.9rem;color:var(--vb-forest);margin:0;">
+                <input type="checkbox" id="vb_pwd_enabled" name="pwd_senior_enabled" value="1" style="width:17px;height:17px;accent-color:var(--vb-forest);cursor:pointer;">
+                <span><i class="fa-solid fa-wheelchair" style="color:var(--vb-terracotta);margin-right:4px;"></i> PWD / Senior Citizen Discount</span>
+              </label>
+              <span id="vb-pwd-pill" style="font-size:0.72rem;font-weight:800;background:#dcfce7;color:#166534;padding:3px 9px;border-radius:99px;">20% Off Eligible Guest</span>
+            </div>
+            <div id="vb-pwd-fields" style="display:none;margin-top:0.75rem;grid-template-columns:130px 1fr;gap:0.65rem;">
+              <div>
+                <label class="vb-field-label" for="vb_pwd_count" style="font-size:0.76rem;">Eligible Guests</label>
+                <input type="number" id="vb_pwd_count" name="pwd_senior_count" min="0" value="0" class="vb-input-control">
+              </div>
+              <div>
+                <label class="vb-field-label" for="vb_pwd_id" style="font-size:0.76rem;">PWD / Senior ID # (Optional)</label>
+                <input type="text" id="vb_pwd_id" name="pwd_senior_id" class="vb-input-control" placeholder="e.g. OSCA / PWD ID">
+              </div>
+            </div>
+          </div>
+
+          <!-- Kids Age & Height -->
+          <div class="vb-field-group" style="flex:1.25;min-width:280px;background:#ffffff;border:1.5px solid var(--vb-border);border-radius:14px;padding:0.85rem 1rem;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <label for="vb_kids_enabled" style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-weight:800;font-size:0.9rem;color:var(--vb-forest);margin:0;">
+                <input type="checkbox" id="vb_kids_enabled" name="kids_enabled" value="1" style="width:17px;height:17px;accent-color:var(--vb-forest);cursor:pointer;">
+                <span><i class="fa-solid fa-child-reaching" style="color:var(--vb-terracotta);margin-right:4px;"></i> Visiting with Kids (Age &amp; Height)</span>
+              </label>
+              <span id="vb-kids-pill" style="font-size:0.72rem;font-weight:800;background:#fef3c7;color:#92400e;padding:3px 9px;border-radius:99px;">Under 3 ft Free • 3–4 ft 50%</span>
+            </div>
+            <div id="vb-kids-fields" style="display:none;margin-top:0.75rem;">
+              <div style="max-width:170px;margin-bottom:0.6rem;">
+                <label class="vb-field-label" for="vb_kids_count" style="font-size:0.76rem;">Number of Kids</label>
+                <input type="number" id="vb_kids_count" name="kids_count" min="0" value="0" class="vb-input-control">
+              </div>
+              <div id="vb-kids-rows" style="display:grid;gap:0.55rem;"></div>
+            </div>
+          </div>
+        </div>
         <!-- Step 2: Centerpiece Availability Calendar -->
         <div class="vb-cal-container">
           <div class="vb-cal-topbar">
@@ -2101,6 +2143,28 @@
       promotion_code: activePromo.trim(),
       loyalty_points: loyaltyInput ? loyaltyInput.value : ''
     });
+    var pwdEnabledEl = document.getElementById('vb_pwd_enabled');
+    var pwdCountEl = document.getElementById('vb_pwd_count');
+    var pwdIdEl = document.getElementById('vb_pwd_id');
+    if (pwdEnabledEl && pwdEnabledEl.checked) {
+      params.set('pwd_senior_enabled', '1');
+      params.set('pwd_senior_count', (pwdCountEl && pwdCountEl.value) || '0');
+      if (pwdIdEl && pwdIdEl.value) params.set('pwd_senior_id', pwdIdEl.value.trim());
+    }
+    var kidsEnabledEl = document.getElementById('vb_kids_enabled');
+    var kidsCountEl = document.getElementById('vb_kids_count');
+    if (kidsEnabledEl && kidsEnabledEl.checked) {
+      params.set('kids_enabled', '1');
+      params.set('kids_count', (kidsCountEl && kidsCountEl.value) || '0');
+      document.querySelectorAll('#vb-kids-rows .vb-kid-row').forEach(function(row) {
+        var ageInput = row.querySelector('.vb-kid-age');
+        var hInput = row.querySelector('.vb-kid-height');
+        var uInput = row.querySelector('.vb-kid-unit');
+        params.append('kid_age', ageInput ? ageInput.value : '');
+        params.append('kid_height', hInput ? hInput.value : '');
+        params.append('kid_height_unit', uInput ? uInput.value : 'ft');
+      });
+    }
     var addOnChecks = document.querySelectorAll('.vb-addon-check:checked');
     if (addOnChecks.length > 0) {
       addOnChecks.forEach(function(chk) {
@@ -2141,10 +2205,16 @@
         if (pointsDiscount > 0) {
           lineSummary += '<div style="color:#16a34a;font-weight:800;">Points discount -₱' + pointsDiscount.toLocaleString('en-PH', {minimumFractionDigits:2}) + '</div>';
         }
+        if (quote.pwd_senior_discount && Number(quote.pwd_senior_discount) > 0) {
+          lineSummary += '<div style="color:#16a34a;font-weight:800;"><i class="fa-solid fa-wheelchair"></i> PWD / Senior Citizen (20%): -₱' + Number(quote.pwd_senior_discount).toLocaleString('en-PH', {minimumFractionDigits:2}) + '</div>';
+        }
+        if (quote.kids_discount && Number(quote.kids_discount) > 0) {
+          lineSummary += '<div style="color:#16a34a;font-weight:800;"><i class="fa-solid fa-child-reaching"></i> Kids Age &amp; Height Discount: -₱' + Number(quote.kids_discount).toLocaleString('en-PH', {minimumFractionDigits:2}) + '</div>';
+        }
 
         var discountBadge = '';
         if (quote.discount && Number(quote.discount) > 0) {
-          discountBadge = ' <span style="display:inline-flex;align-items:center;gap:4px;color:#16a34a;font-weight:800;background:#dcfce7;border:1px solid #bbf7d0;padding:2px 8px;border-radius:6px;margin-left:8px;"><i class="fa-solid fa-tag"></i> Voucher Discount: -₱' + Number(quote.discount).toLocaleString('en-PH', {minimumFractionDigits: 2}) + '</span>';
+          discountBadge = ' <span style="display:inline-flex;align-items:center;gap:4px;color:#16a34a;font-weight:800;background:#dcfce7;border:1px solid #bbf7d0;padding:2px 8px;border-radius:6px;margin-left:8px;"><i class="fa-solid fa-tag"></i> Total Discount: -₱' + Number(quote.discount).toLocaleString('en-PH', {minimumFractionDigits: 2}) + '</span>';
         }
 
         breakdownEl.innerHTML = lineSummary + discountBadge;
@@ -3114,11 +3184,137 @@
       }
     }
   });
+  // ── PWD/Senior & Kids Age/Height UI Logic ──
+  (function initVisitorEligibilityUI() {
+    var pwdChk = document.getElementById('vb_pwd_enabled');
+    var pwdFields = document.getElementById('vb-pwd-fields');
+    var pwdCount = document.getElementById('vb_pwd_count');
+    var kidsChk = document.getElementById('vb_kids_enabled');
+    var kidsFields = document.getElementById('vb-kids-fields');
+    var kidsCount = document.getElementById('vb_kids_count');
+    var kidsRows = document.getElementById('vb-kids-rows');
+
+    function vbClassifyKidText(ageVal, hVal, unit) {
+      var h = parseFloat(hVal);
+      var age = parseFloat(ageVal);
+      var u = (unit || 'ft').toLowerCase() === 'cm' ? 'cm' : 'ft';
+      var hFt = NaN;
+      var hCm = NaN;
+      if (Number.isFinite(h) && h > 0) {
+        hFt = u === 'ft' ? h : (h / 30.48);
+        hCm = u === 'cm' ? h : (h * 30.48);
+        if (hFt < 3.0) return hFt.toFixed(2) + ' ft (' + hCm.toFixed(1) + ' cm) • Free Entry';
+        if (hFt <= 4.0) return hFt.toFixed(2) + ' ft (' + hCm.toFixed(1) + ' cm) • 50% Kid Rate';
+        return hFt.toFixed(2) + ' ft (' + hCm.toFixed(1) + ' cm) • Regular Rate';
+      }
+      if (Number.isFinite(age)) {
+        if (age <= 3) return 'Age ' + age + ' • Free Entry';
+        if (age <= 12) return 'Age ' + age + ' • 50% Kid Rate';
+        return 'Age ' + age + ' • Regular Rate';
+      }
+      return 'Enter age & height';
+    }
+
+    function renderVisitorKidRows(count) {
+      if (!kidsRows) return;
+      var prev = [];
+      kidsRows.querySelectorAll('.vb-kid-row').forEach(function(r) {
+        prev.push({
+          age: (r.querySelector('.vb-kid-age') || {}).value || '',
+          h: (r.querySelector('.vb-kid-height') || {}).value || '',
+          u: (r.querySelector('.vb-kid-unit') || {}).value || 'ft'
+        });
+      });
+      kidsRows.innerHTML = '';
+      for (var i = 0; i < count; i++) {
+        var d = prev[i] || { age: '5', h: '2.8', u: 'ft' };
+        var row = document.createElement('div');
+        row.className = 'vb-kid-row';
+        row.style.cssText = 'background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:0.6rem 0.7rem;';
+        row.innerHTML =
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:0.4rem;">' +
+            '<span style="font-size:0.78rem;font-weight:800;color:var(--vb-forest);">Kid #' + (i + 1) + '</span>' +
+            '<span class="vb-kid-tier" style="font-size:0.7rem;font-weight:700;background:#fef3c7;color:#92400e;padding:2px 7px;border-radius:99px;"></span>' +
+          '</div>' +
+          '<div style="display:grid;grid-template-columns:1fr 1.2fr 80px;gap:0.45rem;">' +
+            '<input type="number" name="kid_age" min="0" max="17" step="1" class="vb-input-control vb-kid-age" placeholder="Age (yrs)" required value="' + String(d.age).replace(/"/g, '&quot;') + '" style="padding:0.35rem 0.5rem;font-size:0.82rem;">' +
+            '<input type="number" name="kid_height" min="0.1" step="0.01" class="vb-input-control vb-kid-height" placeholder="Height" required value="' + String(d.h).replace(/"/g, '&quot;') + '" style="padding:0.35rem 0.5rem;font-size:0.82rem;">' +
+            '<select name="kid_height_unit" class="vb-select-control vb-kid-unit" style="padding:0.35rem 0.4rem;font-size:0.82rem;height:auto;">' +
+              '<option value="ft"' + (d.u === 'ft' ? ' selected' : '') + '>ft</option>' +
+              '<option value="cm"' + (d.u === 'cm' ? ' selected' : '') + '>cm</option>' +
+            '</select>' +
+          '</div>';
+        kidsRows.appendChild(row);
+        var refreshRow = function(targetRow) {
+          var badge = targetRow.querySelector('.vb-kid-tier');
+          if (badge) {
+            badge.textContent = vbClassifyKidText(
+              (targetRow.querySelector('.vb-kid-age') || {}).value,
+              (targetRow.querySelector('.vb-kid-height') || {}).value,
+              (targetRow.querySelector('.vb-kid-unit') || {}).value
+            );
+          }
+          updatePriceSummary();
+        };
+        row.querySelectorAll('input, select').forEach(function(el) {
+          el.addEventListener('input', function() { refreshRow(row); });
+          el.addEventListener('change', function() { refreshRow(row); });
+        });
+        var badgeInit = row.querySelector('.vb-kid-tier');
+        if (badgeInit) badgeInit.textContent = vbClassifyKidText(d.age, d.h, d.u);
+      }
+    }
+
+    function syncGuestLimits() {
+      var guests = Math.max(1, parseInt((guestsInput && guestsInput.value) || '1', 10) || 1);
+      var pVal = (pwdChk && pwdChk.checked) ? Math.max(0, parseInt((pwdCount && pwdCount.value) || '0', 10) || 0) : 0;
+      var kVal = (kidsChk && kidsChk.checked) ? Math.max(0, parseInt((kidsCount && kidsCount.value) || '0', 10) || 0) : 0;
+      if (pVal > guests) pVal = guests;
+      if (pVal + kVal > guests) kVal = Math.max(0, guests - pVal);
+      if (pwdCount) {
+        pwdCount.max = Math.max(0, guests - kVal);
+        pwdCount.value = String(pVal);
+      }
+      if (kidsCount) {
+        kidsCount.max = Math.max(0, guests - pVal);
+        kidsCount.value = String(kVal);
+      }
+      if (kidsRows && kidsRows.children.length !== kVal) {
+        renderVisitorKidRows(kVal);
+      }
+      updatePriceSummary();
+    }
+
+    if (pwdChk) {
+      pwdChk.addEventListener('change', function() {
+        if (pwdFields) pwdFields.style.display = pwdChk.checked ? 'grid' : 'none';
+        if (pwdChk.checked && pwdCount && (parseInt(pwdCount.value || '0', 10) || 0) === 0) pwdCount.value = '1';
+        if (!pwdChk.checked && pwdCount) pwdCount.value = '0';
+        syncGuestLimits();
+      });
+    }
+    if (pwdCount) pwdCount.addEventListener('input', syncGuestLimits);
+    if (kidsChk) {
+      kidsChk.addEventListener('change', function() {
+        if (kidsFields) kidsFields.style.display = kidsChk.checked ? 'block' : 'none';
+        if (kidsChk.checked && kidsCount && (parseInt(kidsCount.value || '0', 10) || 0) === 0) kidsCount.value = '1';
+        if (!kidsChk.checked && kidsCount) kidsCount.value = '0';
+        syncGuestLimits();
+      });
+    }
+    if (kidsCount) kidsCount.addEventListener('input', syncGuestLimits);
+    if (guestsInput) {
+      guestsInput.addEventListener('input', syncGuestLimits);
+      guestsInput.addEventListener('change', syncGuestLimits);
+    }
+  })();
+
   // Expose key functions globally for vbSelectExp
   window._vbBooking = {
     fetchAvailability: fetchAvailability,
     updateFormState:   updateFormState,
-    syncServiceDropdown: syncServiceDropdown
+    syncServiceDropdown: syncServiceDropdown,
+    updatePriceSummary: updatePriceSummary
   };
 })();
 </script>

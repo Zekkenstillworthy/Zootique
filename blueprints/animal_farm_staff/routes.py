@@ -190,6 +190,10 @@ def my_bookings():
         flash('Your account is not linked to an establishment.', 'error')
         return redirect(url_for('animal_farm_staff.dashboard'))
 
+    selected_tab = (request.args.get('tab') or 'list').strip().lower()
+    if selected_tab not in {'add', 'list'}:
+        selected_tab = 'list'
+
     selected_status = (request.args.get('status') or '').strip()
     query = Booking.query.filter_by(zoo_id=zoo.id)
     if selected_status in {'Confirmed', 'Pending', 'Cancelled', 'Finished'}:
@@ -222,6 +226,7 @@ def my_bookings():
         zoo=zoo,
         bookings=bookings,
         selected_status=selected_status,
+        selected_tab=selected_tab,
         services=services,
         total=total,
         confirmed=confirmed,
@@ -258,14 +263,17 @@ def create_booking():
     if service_id_raw and service_id_raw.isdigit():
         service = Service.query.filter_by(id=int(service_id_raw), zoo_id=zoo.id).first()
 
-    amount = None
-    if amount_raw:
-        try:
-            amount = float(amount_raw)
-        except Exception:
-            pass
-    if amount is None and service:
-        amount = float(service.price or 0)
+    from services.pricing import PricingError, compute_admin_booking_pricing
+    try:
+        amount, pricing_breakdown = compute_admin_booking_pricing(
+            request.form,
+            service=service,
+            guests=max(guests, 1),
+            amount_raw=amount_raw,
+        )
+    except PricingError as exc:
+        flash(str(exc), 'error')
+        return redirect(url_for('animal_farm_staff.my_bookings', tab=(request.form.get('source_tab') or 'list')))
 
     booking = Booking(
         id=secrets.token_hex(8),
@@ -275,8 +283,9 @@ def create_booking():
         service_name=service.name if service else None,
         date=date,
         time=time,
-        guests=guests,
+        guests=max(guests, 1),
         amount=amount or 0,
+        pricing_breakdown=pricing_breakdown,
         status=status if status in {'Pending', 'Confirmed', 'Cancelled', 'Finished'} else 'Pending',
         assigned_staff_user_id=user.id,
     )
@@ -289,7 +298,7 @@ def create_booking():
 
     db.session.commit()
     flash('Booking created.', 'success')
-    return redirect(url_for('animal_farm_staff.my_bookings'))
+    return redirect(url_for('animal_farm_staff.my_bookings', tab='list'))
 
 
 @zoo_staff_bp.post('/bookings/<booking_id>/update')
@@ -336,13 +345,17 @@ def update_booking(booking_id: str):
             flash('Selected service was not found.', 'error')
             return redirect(url_for('animal_farm_staff.my_bookings'))
 
-    amount = None
-    if amount_raw:
-        try:
-            amount = float(amount_raw)
-        except Exception:
-            flash('Amount must be a number.', 'error')
-            return redirect(url_for('animal_farm_staff.my_bookings'))
+    from services.pricing import PricingError, compute_admin_booking_pricing
+    try:
+        amount, pricing_breakdown = compute_admin_booking_pricing(
+            request.form,
+            service=service,
+            guests=guests,
+            amount_raw=amount_raw,
+        )
+    except PricingError as exc:
+        flash(str(exc), 'error')
+        return redirect(url_for('animal_farm_staff.my_bookings', tab='list'))
 
     if visitor_name:
         booking.visitor_name = visitor_name
@@ -357,10 +370,14 @@ def update_booking(booking_id: str):
         booking.service_id = service.id
         booking.service_name = service.name
         booking.zoo_id = service.zoo_id
-        if amount is None:
-            booking.amount = float(service.price or 0)
     if amount is not None:
         booking.amount = amount
+    if pricing_breakdown is not None:
+        existing_pb = dict(booking.pricing_breakdown or {})
+        for transient_key in ('pwd_senior', 'kids', 'pwd_senior_discount', 'kids_discount', 'manual_override_amount'):
+            existing_pb.pop(transient_key, None)
+        existing_pb.update(pricing_breakdown)
+        booking.pricing_breakdown = existing_pb
 
     if image_file and image_file.filename:
         uploaded_url = _save_uploaded_image(image_file, 'booking_images')

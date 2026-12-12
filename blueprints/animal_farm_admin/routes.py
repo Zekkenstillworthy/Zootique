@@ -511,7 +511,8 @@ def save_layout():
 def _booking_redirect_target() -> str:
     next_view = (request.form.get('next') or request.args.get('next') or '').strip().lower()
     if next_view == 'crud':
-        return url_for('animal_farm_admin.bookings_crud')
+        tab = (request.form.get('tab') or request.args.get('tab') or 'list').strip().lower()
+        return url_for('animal_farm_admin.bookings_crud', tab=tab if tab in {'add', 'list'} else 'list')
     return url_for('animal_farm_admin.booking_management')
 
 
@@ -521,6 +522,10 @@ def bookings_crud():
     if not zoo:
         flash('No zoo assigned.', 'error')
         return redirect(url_for('animal_farm_admin.dashboard'))
+
+    selected_tab = (request.args.get('tab') or 'list').strip().lower()
+    if selected_tab not in {'add', 'list'}:
+        selected_tab = 'list'
 
     checked_in_scans = BookingTicketScan.query.filter_by(zoo_id=zoo.id, result='checked_in').all()
     checked_in_ids = {s.booking_id for s in checked_in_scans if s.booking_id}
@@ -575,6 +580,7 @@ def bookings_crud():
         services=services,
         staff_members=staff_members,
         selected_status=selected_status,
+        selected_tab=selected_tab,
         search_query=search_query,
         total_count=total_count,
         confirmed_count=confirmed_count,
@@ -610,16 +616,16 @@ def _save_booking_fields(booking: Booking, zoo: Zoo, *, is_create: bool) -> str 
             return 'Selected service was not found.'
 
     amount_raw = (request.form.get('amount') or '').strip()
-    amount = None
-    if amount_raw:
-        try:
-            amount = float(amount_raw)
-            if amount < 0:
-                return 'Amount cannot be negative.'
-        except ValueError:
-            return 'Amount must be a valid number.'
-    elif service is not None:
-        amount = float(service.price or 0) * guests
+    from services.pricing import PricingError, compute_admin_booking_pricing
+    try:
+        amount, pricing_breakdown = compute_admin_booking_pricing(
+            request.form,
+            service=service,
+            guests=guests,
+            amount_raw=amount_raw,
+        )
+    except PricingError as exc:
+        return str(exc)
 
     status_val = (request.form.get('status') or '').strip()
     if status_val and status_val not in {'Pending', 'Confirmed', 'Cancelled', 'Finished'}:
@@ -655,6 +661,13 @@ def _save_booking_fields(booking: Booking, zoo: Zoo, *, is_create: bool) -> str 
     elif is_create:
         booking.amount = 0.0
 
+    if pricing_breakdown is not None:
+        existing_pb = dict(booking.pricing_breakdown or {})
+        for transient_key in ('pwd_senior', 'kids', 'pwd_senior_discount', 'kids_discount', 'manual_override_amount'):
+            existing_pb.pop(transient_key, None)
+        existing_pb.update(pricing_breakdown)
+        booking.pricing_breakdown = existing_pb
+
     if status_val:
         booking.status = status_val
     elif is_create:
@@ -688,12 +701,12 @@ def create_booking():
     error = _save_booking_fields(booking, zoo, is_create=True)
     if error:
         flash(error, 'error')
-        return redirect(url_for('animal_farm_admin.bookings_crud'))
+        return redirect(url_for('animal_farm_admin.bookings_crud', tab=(request.form.get('source_tab') or 'list')))
 
     db.session.add(booking)
     db.session.commit()
     flash('Booking created.', 'success')
-    return redirect(url_for('animal_farm_admin.bookings_crud'))
+    return redirect(url_for('animal_farm_admin.bookings_crud', tab='list'))
 
 
 @animal_farm_admin_bp.post('/bookings/<booking_id>/update')

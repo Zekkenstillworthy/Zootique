@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import unittest
 
 from services.loyalty import points_discount
-from services.pricing import PricingError, calculate_booking_price, guest_limits
+from services.pricing import PricingError, calculate_booking_price, classify_kid_guest, guest_limits
 
 
 class PricingServiceTestCase(unittest.TestCase):
@@ -122,6 +122,44 @@ class PricingServiceTestCase(unittest.TestCase):
         self.assertEqual(result.lines[0].quantity, 1)
         self.assertEqual(result.lines[0].unit_price, 1200.0)
         self.assertEqual(result.lines[0].total, 1200.0)
+
+    def test_pwd_senior_and_kids_age_height_discounts(self):
+        service = SimpleNamespace(id=1, zoo_id=7, name="Safari Tour", price=500)
+        kid_free = classify_kid_guest(age=2, height_value=2.5, height_unit="ft")
+        kid_half = classify_kid_guest(age=7, height_value=110, height_unit="cm")
+        self.assertEqual(kid_free["tier"], "infant_free")
+        self.assertEqual(kid_free["discount_percent"], 100.0)
+        self.assertEqual(kid_half["tier"], "kid_discount")
+        self.assertEqual(kid_half["discount_percent"], 50.0)
+
+        # 4 guests @ 500 = 2000; 1 PWD (20% of 500 = 100) + 1 free kid (500) + 1 half-rate kid (250) = 850 discount -> 1150 total
+        result = calculate_booking_price(
+            service=service,
+            guests=4,
+            pwd_senior_count=1,
+            pwd_senior_rate=20.0,
+            pwd_senior_id="OSCA-9988",
+            kid_profiles=[kid_free, kid_half],
+        )
+        self.assertEqual(result.subtotal, 2000.0)
+        self.assertEqual(result.pwd_senior_discount, 100.0)
+        self.assertEqual(result.kids_discount, 750.0)
+        self.assertEqual(result.discount, 850.0)
+        self.assertEqual(result.total, 1150.0)
+        breakdown = result.as_dict()
+        self.assertEqual(breakdown["pwd_senior"]["id_reference"], "OSCA-9988")
+        self.assertEqual(len(breakdown["kids"]["profiles"]), 2)
+
+    def test_pwd_and_kids_count_cannot_exceed_guests(self):
+        service = SimpleNamespace(id=1, zoo_id=7, name="Safari Tour", price=500)
+        kid = classify_kid_guest(age=5, height_value=2.7, height_unit="ft")
+        with self.assertRaises(PricingError):
+            calculate_booking_price(
+                service=service,
+                guests=2,
+                pwd_senior_count=2,
+                kid_profiles=[kid],
+            )
 
 
 if __name__ == "__main__":

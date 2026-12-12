@@ -33,7 +33,7 @@ from services import (
 )
 from services.storage import save_uploaded_image as _save_uploaded_image
 from services.visitor_notifications import ensure_visitor_notifications
-from services.pricing import PricingError, calculate_booking_price, guest_limits
+from services.pricing import PricingError, calculate_booking_price, extract_guest_options, guest_limits
 from services.tickets import issue_ticket, sign_ticket, qr_data_uri
 from services.loyalty import get_settings, points_discount, record_transaction
 from services.cancellation import cancel_visitor_booking
@@ -801,6 +801,7 @@ def my_bookings():
             return redirect(url_for("visitor.my_bookings"))
 
         try:
+            guest_opts = extract_guest_options(request.form, guests, allow_custom_pwd_rate=False)
             price = calculate_booking_price(
                 service=service,
                 guests=guests,
@@ -810,6 +811,10 @@ def my_bookings():
                 loyalty_points=loyalty_points,
                 user=user,
                 visit_date=date.fromisoformat(booking_date),
+                pwd_senior_count=guest_opts["pwd_senior_count"],
+                pwd_senior_rate=guest_opts["pwd_senior_rate"],
+                pwd_senior_id=guest_opts["pwd_senior_id"],
+                kid_profiles=guest_opts["kid_profiles"],
             )
         except (PricingError, ValueError) as exc:
             flash(str(exc), "error")
@@ -1233,6 +1238,7 @@ def booking_quote():
     try:
         raw_date = (request.args.get("date") or "").strip()
         visit_date = date.fromisoformat(raw_date) if raw_date else None
+        guest_opts = extract_guest_options(request.args, guests, allow_custom_pwd_rate=False)
         quote = calculate_booking_price(
             service=service,
             guests=guests,
@@ -1242,6 +1248,10 @@ def booking_quote():
             loyalty_points=max(request.args.get("loyalty_points", type=int) or 0, 0),
             user=user,
             visit_date=visit_date,
+            pwd_senior_count=guest_opts["pwd_senior_count"],
+            pwd_senior_rate=guest_opts["pwd_senior_rate"],
+            pwd_senior_id=guest_opts["pwd_senior_id"],
+            kid_profiles=guest_opts["kid_profiles"],
         )
     except (PricingError, ValueError) as exc:
         return jsonify({"success": False, "error": str(exc)}), 422

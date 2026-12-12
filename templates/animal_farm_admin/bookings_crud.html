@@ -1,18 +1,145 @@
 {% extends "base.html" %}
+{% from "components/_admin_booking_discount_kids.html" import guest_discount_and_kids_panel, guest_discount_and_kids_assets %}
 
-{% block title %}Booking | Animal Farm Admin{% endblock %}
-{% block page_title %}Booking{% endblock %}
+{% block title %}{{ 'Add Booking' if selected_tab == 'add' else 'Booking List' }} | Animal Farm Admin{% endblock %}
+{% block page_title %}{{ 'Add Booking' if selected_tab == 'add' else 'Booking List' }}{% endblock %}
 
 {% block breadcrumb %}
 <span class="crumb-sep">/</span>
 <span class="crumb-current">Bookings</span>
 <span class="crumb-sep">/</span>
-<span class="crumb-current" aria-current="page">Booking</span>
+<span class="crumb-current" aria-current="page">{{ 'Add Booking' if selected_tab == 'add' else 'Booking List' }}</span>
 {% endblock %}
 
 {% block content %}
+{% set active_tab = selected_tab if selected_tab in ['add', 'list'] else 'list' %}
 <div style="display:grid; gap:20px;">
 
+  <!-- Quick View Switcher: Add Booking | Booking List -->
+  <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+    <div style="display:inline-flex; gap:6px; background:#f1f5f9; padding:4px; border-radius:10px; border:1px solid var(--border, #e2e8f0);">
+      <a href="{{ url_for('animal_farm_admin.bookings_crud', tab='add') }}"
+         class="btn btn-sm {{ 'btn-primary' if active_tab == 'add' else 'btn-ghost' }}"
+         style="border-radius:8px; text-decoration:none;">
+        <i class="fa-solid fa-plus-circle"></i> Add Booking
+      </a>
+      <a href="{{ url_for('animal_farm_admin.bookings_crud', tab='list') }}"
+         class="btn btn-sm {{ 'btn-primary' if active_tab == 'list' else 'btn-ghost' }}"
+         style="border-radius:8px; text-decoration:none;">
+        <i class="fa-solid fa-list"></i> Booking List
+      </a>
+    </div>
+  </div>
+
+  {% if active_tab == 'add' %}
+  <!-- Add Booking Standalone Card -->
+  <div class="zf-form-card" id="adminAddBookingCard">
+    <div class="zf-form-header">
+      <h2 class="zf-form-title">
+        <i class="fa-solid fa-ticket"></i>
+        <span>Add Booking — {{ zoo.name }}</span>
+      </h2>
+      <span class="zf-form-badge">New</span>
+    </div>
+
+    <form id="adminAddBookingForm" method="post" action="{{ url_for('animal_farm_admin.create_booking') }}" enctype="multipart/form-data">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="next" value="crud">
+      <input type="hidden" name="source_tab" value="add">
+
+      <div class="zf-form-body">
+        <div class="zf-section">
+          <div class="zf-section-label"><i class="fa-solid fa-user-check"></i> Visitor &amp; Schedule</div>
+          <div class="zf-grid-2">
+            <div class="zf-field zf-full">
+              <label class="zf-label" for="addBookingVisitor">Visitor Name <span class="zf-req">*</span></label>
+              <input type="text" name="visitor_name" id="addBookingVisitor" class="zf-control" placeholder="e.g. Juan Dela Cruz / Walk-in Visitor" required>
+            </div>
+            <div class="zf-field">
+              <label class="zf-label" for="addBookingDate">Booking Date <span class="zf-req">*</span></label>
+              <input type="date" name="date" id="addBookingDate" class="zf-control" required>
+            </div>
+            <div class="zf-field">
+              <label class="zf-label" for="addBookingTime">Time Slot <span class="zf-req">*</span></label>
+              <input type="text" name="time" id="addBookingTime" class="zf-control" value="09:00 AM" placeholder="e.g. 09:00 AM" required>
+            </div>
+          </div>
+        </div>
+
+        <div class="zf-section">
+          <div class="zf-section-label"><i class="fa-solid fa-box-open"></i> Service, Discounts &amp; Kids Age/Height</div>
+          <div class="zf-grid-2">
+            <div class="zf-field zf-full">
+              <label class="zf-label" for="addBookingService">Service Package</label>
+              <select name="service_id" id="addBookingService" class="zf-control">
+                <option value="">-- Select service package --</option>
+                {% for s in services %}
+                <option value="{{ s.id }}" data-price="{{ s.price or 0 }}">{{ s.name }} (₱{{ '%.2f'|format(s.price or 0) }})</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="zf-field">
+              <label class="zf-label" for="addBookingGuests">Number of Guests</label>
+              <input type="number" name="guests" id="addBookingGuests" class="zf-control" min="1" value="1">
+            </div>
+            <div class="zf-field">
+              <label class="zf-label" for="addBookingAmount">Total Amount (₱)</label>
+              <input type="number" step="0.01" min="0" name="amount" id="addBookingAmount" class="zf-control" placeholder="0.00">
+            </div>
+          </div>
+
+          {{ guest_discount_and_kids_panel('abAdd', allow_custom_rate=true) }}
+        </div>
+
+        <div class="zf-section">
+          <div class="zf-section-label"><i class="fa-solid fa-sliders"></i> Status &amp; Assignment</div>
+          <div class="zf-grid-2">
+            <div class="zf-field">
+              <label class="zf-label" for="addBookingStatus">Booking Status</label>
+              <select name="status" id="addBookingStatus" class="zf-control">
+                <option value="Pending">Pending</option>
+                <option value="Confirmed">Confirmed</option>
+                <option value="Finished">Finished</option>
+                <option value="Cancelled">Cancelled</option>
+              </select>
+            </div>
+            <div class="zf-field">
+              <label class="zf-label" for="addBookingPayStatus">Payment Status</label>
+              <select name="payment_status" id="addBookingPayStatus" class="zf-control">
+                <option value="unpaid">Unpaid</option>
+                <option value="paid">Paid</option>
+                <option value="refunded">Refunded</option>
+                <option value="failed">Failed</option>
+              </select>
+            </div>
+            <div class="zf-field">
+              <label class="zf-label" for="addBookingStaff">Assigned Staff</label>
+              <select name="assigned_staff_user_id" id="addBookingStaff" class="zf-control">
+                <option value="">Unassigned</option>
+                {% for sm in staff_members %}
+                <option value="{{ sm.id }}">{{ sm.full_name or sm.email }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="zf-field">
+              <label class="zf-label" for="addBookingImage">Receipt / Cover Photo</label>
+              <input type="file" name="image_file" id="addBookingImage" accept="image/*" class="zf-control" style="padding:6px;">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="zf-form-footer" style="display:flex; justify-content:flex-end; gap:10px; padding:14px 20px; border-top:1px solid var(--border, #e2e8f0);">
+        <a href="{{ url_for('animal_farm_admin.bookings_crud', tab='list') }}" class="btn btn-ghost">Cancel</a>
+        <button type="submit" class="btn btn-primary">
+          <i class="fa-solid fa-plus"></i> Create Booking
+        </button>
+      </div>
+    </form>
+  </div>
+  {% endif %}
+
+  {% if active_tab == 'list' %}
   <!-- Stats Summary Grid -->
   <div class="stats-grid" style="--stats-cols: 4;">
     <div class="stat-card">
@@ -40,19 +167,20 @@
   <!-- Bookings CRUD Table Card -->
   <div class="card-panel">
     <div class="card-header">
-      <h2><i class="fa-solid fa-ticket" style="margin-right:8px;"></i> Booking Records — {{ zoo.name }}</h2>
+      <h2><i class="fa-solid fa-ticket" style="margin-right:8px;"></i> Booking List — {{ zoo.name }}</h2>
       <div class="card-header-actions" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
         <span class="badge badge-role">{{ bookings|length }} Shown</span>
-        <a class="btn btn-outline btn-sm" href="{{ url_for('animal_farm_admin.bookings_crud') }}">Reset Filters</a>
-        <button class="btn btn-primary btn-sm" type="button" onclick="openAdminBookingModal()">
+        <a class="btn btn-outline btn-sm" href="{{ url_for('animal_farm_admin.bookings_crud', tab='list') }}">Reset Filters</a>
+        <a class="btn btn-primary btn-sm" href="{{ url_for('animal_farm_admin.bookings_crud', tab='add') }}">
           <i class="fa-solid fa-plus"></i> Add Booking
-        </button>
+        </a>
       </div>
     </div>
 
     <!-- Filter & Search Bar -->
     <div class="zf-filter-bar">
       <form method="get" action="{{ url_for('animal_farm_admin.bookings_crud') }}" class="zf-filter-group" style="margin:0; width:100%; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+        <input type="hidden" name="tab" value="list">
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
           <select name="status" class="zf-control" style="width:auto; height:38px; padding:6px 12px;">
             <option value=""           {% if not selected_status %}selected{% endif %}>All Statuses</option>
@@ -80,7 +208,7 @@
               <th>Visitor</th>
               <th>Service</th>
               <th>Schedule</th>
-              <th>Guests</th>
+              <th>Guests &amp; Details</th>
               <th>Amount</th>
               <th>Assigned Staff</th>
               <th>Status</th>
@@ -89,6 +217,9 @@
           </thead>
           <tbody>
             {% for b in bookings %}
+            {% set pb = b.pricing_breakdown or {} %}
+            {% set pwd_meta = pb.get('pwd_senior') or {} %}
+            {% set kids_meta = pb.get('kids') or {} %}
             <tr>
               <td style="padding-left:16px;">
                 {% set bimg = (b.image_url or (b.service.image_url if b.service else None)) %}
@@ -109,7 +240,26 @@
                 <div style="font-size:13px; font-weight:600; color:var(--text);">{{ b.date or '—' }}</div>
                 {% if b.time %}<div style="font-size:12px; color:var(--text-muted);">{{ b.time }}</div>{% endif %}
               </td>
-              <td><span class="badge badge-neutral">{{ b.guests or 1 }} Guest(s)</span></td>
+              <td>
+                <div><span class="badge badge-neutral">{{ b.guests or 1 }} Guest(s)</span></div>
+                {% if pwd_meta.get('count') %}
+                <div style="margin-top:4px;">
+                  <span style="display:inline-flex; align-items:center; gap:4px; background:#dcfce7; color:#166534; font-size:11px; font-weight:700; padding:2px 7px; border-radius:99px;">
+                    <i class="fa-solid fa-wheelchair" style="font-size:9px;"></i>
+                    {{ pwd_meta.get('count') }} PWD/Senior ({{ pwd_meta.get('rate_percent', 20)|int }}% off)
+                  </span>
+                </div>
+                {% endif %}
+                {% if kids_meta.get('profiles') %}
+                <div style="margin-top:4px; display:flex; flex-wrap:wrap; gap:3px;">
+                  {% for kp in kids_meta.get('profiles', []) %}
+                  <span style="display:inline-flex; align-items:center; gap:3px; background:#fef3c7; color:#92400e; font-size:10px; font-weight:700; padding:2px 6px; border-radius:99px;">
+                    Kid #{{ kp.index or loop.index }}: {{ kp.age }}y / {{ kp.height_ft }}ft
+                  </span>
+                  {% endfor %}
+                </div>
+                {% endif %}
+              </td>
               <td>
                 <div style="font-weight:700; color:var(--text);">₱{{ '%.2f'|format(b.amount or 0) }}</div>
                 <div style="font-size:11px; color:{{ '#15803d' if (b.payment_status or '').lower() == 'paid' else '#b45309' }}; font-weight:600; text-transform:capitalize;">{{ b.payment_status or 'unpaid' }}</div>
@@ -148,6 +298,7 @@
                     data-status="{{ b.status or 'Pending' }}"
                     data-payment-status="{{ b.payment_status or 'unpaid' }}"
                     data-staff-id="{{ b.assigned_staff_user_id or '' }}"
+                    data-pricing-breakdown="{{ pb|tojson|forceescape }}"
                     onclick="openAdminBookingModal(this.dataset)">
                     <i class="fa-solid fa-pen"></i>
                   </button>
@@ -210,6 +361,7 @@
       </div>
     </div>
   </div>
+  {% endif %}
 </div>
 
 <!-- Standardized Add / Edit Booking Modal -->
@@ -278,6 +430,8 @@
               <input type="number" step="0.01" min="0" name="amount" id="adminModalAmount" class="zf-control" placeholder="0.00">
             </div>
           </div>
+
+          {{ guest_discount_and_kids_panel('abModal', allow_custom_rate=true) }}
         </div>
 
         <div class="sa-modal-section">
@@ -328,6 +482,8 @@
   </div>
 </div>
 
+{{ guest_discount_and_kids_assets() }}
+
 <script>
 (function() {
   const modal = document.getElementById('adminBookingModal');
@@ -348,27 +504,25 @@
     document.body.appendChild(modal);
   }
 
-  let amountManuallyEdited = false;
+  const modalWidget = window.initBookingGuestWidget({
+    prefix: 'abModal',
+    guestsId: 'adminModalGuests',
+    serviceId: 'adminModalService',
+    amountId: 'adminModalAmount'
+  });
 
-  function maybeAutoFillAmount() {
-    if (amountManuallyEdited || (idInput && idInput.value)) return;
-    const opt = serviceSel && serviceSel.selectedOptions ? serviceSel.selectedOptions[0] : null;
-    const unitPrice = opt ? parseFloat(opt.getAttribute('data-price') || '0') : 0;
-    const guests = Math.max(1, parseInt(guestsInput.value || '1', 10) || 1);
-    if (unitPrice > 0) {
-      amountInput.value = (unitPrice * guests).toFixed(2);
-    }
+  if (document.getElementById('addBookingDate')) {
+    document.getElementById('addBookingDate').value = new Date().toISOString().slice(0, 10);
+    window.initBookingGuestWidget({
+      prefix: 'abAdd',
+      guestsId: 'addBookingGuests',
+      serviceId: 'addBookingService',
+      amountId: 'addBookingAmount'
+    });
   }
-
-  if (amountInput) {
-    amountInput.addEventListener('input', function() { amountManuallyEdited = true; });
-  }
-  if (serviceSel) serviceSel.addEventListener('change', maybeAutoFillAmount);
-  if (guestsInput) guestsInput.addEventListener('input', maybeAutoFillAmount);
 
   window.openAdminBookingModal = function(data) {
     if (!modal || !form) return;
-    amountManuallyEdited = false;
 
     if (data && data.id) {
       titleEl.textContent = 'Edit Booking — ' + data.id;
@@ -383,6 +537,12 @@
       statusSel.value = data.status || 'Pending';
       paySel.value = data.paymentStatus || 'unpaid';
       staffSel.value = data.staffId || '';
+
+      let parsedPb = {};
+      try {
+        parsedPb = data.pricingBreakdown ? JSON.parse(data.pricingBreakdown) : {};
+      } catch (e) {}
+      modalWidget.loadFromBreakdown(parsedPb, true);
     } else {
       titleEl.textContent = 'Add Booking';
       form.setAttribute('action', form.getAttribute('data-add-action'));
@@ -396,6 +556,7 @@
       statusSel.value = 'Pending';
       paySel.value = 'unpaid';
       staffSel.value = '';
+      modalWidget.reset();
     }
 
     modal.classList.add('open');
