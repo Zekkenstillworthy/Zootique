@@ -675,8 +675,19 @@ def animal_detail(animal_id: int):
 
     abort(404)
 
+def _is_booking_pass_service(svc: Service) -> bool:
+    """Return True when a service represents an admission/pass/package booking option."""
+    if not svc:
+        return False
+    haystack = f"{svc.name or ''} {svc.category or ''}".lower()
+    return any(
+        token in haystack
+        for token in ("pass", "admission", "booking", "ticket", "entrance", "tour", "promo")
+    )
+
+
 def _parse_structured_booking_selection(mapping, selected_zoo_id: int | None):
-    """Parse multi-bundle + per-booking guest quantities, or fall back to legacy service_id/guests."""
+    """Parse multi-bundle, per-booking, and per-service guest quantities, or fall back to legacy service_id/guests."""
     raw_items_json = (mapping.get("booking_items") or "").strip()
     qty_entries: dict[int, int] = {}
 
@@ -706,6 +717,35 @@ def _parse_structured_booking_selection(mapping, selected_zoo_id: int | None):
                     raise PricingError("Per-booking guest quantity must be a whole number.") from exc
                 if q_int > 0:
                     qty_entries[int(sid_part)] = q_int
+
+    raw_services_json = (mapping.get("service_items") or "").strip()
+    service_qty_entries: dict[int, int] = {}
+    if raw_services_json:
+        try:
+            parsed_svcs = json.loads(raw_services_json)
+            if isinstance(parsed_svcs, list):
+                for entry in parsed_svcs:
+                    if not isinstance(entry, dict):
+                        continue
+                    sid = entry.get("service_id")
+                    qty = entry.get("guests", entry.get("participating_guests", 0))
+                    if str(sid).isdigit():
+                        q_int = int(qty or 0)
+                        if q_int > 0:
+                            service_qty_entries[int(sid)] = q_int
+        except (ValueError, TypeError):
+            pass
+
+    for key in mapping.keys():
+        if key.startswith("service_qty_"):
+            sid_part = key[len("service_qty_"):]
+            if sid_part.isdigit():
+                try:
+                    q_int = int((mapping.get(key) or "0").strip() or 0)
+                except (ValueError, TypeError) as exc:
+                    raise PricingError("Participating guest quantity must be a whole number.") from exc
+                if q_int > 0:
+                    service_qty_entries[int(sid_part)] = q_int
 
     raw_bundles_json = (mapping.get("bundle_items") or "").strip()
     bundle_qty_entries: dict[int, int] = {}
@@ -737,9 +777,10 @@ def _parse_structured_booking_selection(mapping, selected_zoo_id: int | None):
                     bundle_qty_entries[int(bid_part)] = q_int
 
     has_booking_qty_fields = bool(raw_items_json) or any(k.startswith("booking_qty_") for k in mapping.keys())
+    has_service_qty_fields = bool(raw_services_json) or any(k.startswith("service_qty_") for k in mapping.keys())
     has_bundle_qty_fields = bool(raw_bundles_json) or any(k.startswith("bundle_qty_") for k in mapping.keys())
     has_bundle_guests = (mapping.get("bundle_guests") or "").strip() != ""
-    structured_mode = has_booking_qty_fields or has_bundle_qty_fields or has_bundle_guests
+    structured_mode = has_booking_qty_fields or has_service_qty_fields or has_bundle_qty_fields or has_bundle_guests
 
     bundle_id_raw = mapping.get("bundle_id")
     bundle_id = int(bundle_id_raw) if bundle_id_raw and str(bundle_id_raw).isdigit() else None
@@ -760,6 +801,7 @@ def _parse_structured_booking_selection(mapping, selected_zoo_id: int | None):
             "bundle_guests": None,
             "bundle_items": None,
             "booking_items": None,
+            "service_items": None,
             "guests": guests,
             "involved_services": [service] if service else [],
         }
@@ -797,24 +839,42 @@ def _parse_structured_booking_selection(mapping, selected_zoo_id: int | None):
     primary_bundle = bundle_items[0][0] if bundle_items else None
     bundle_guests = sum(b_qty for _, b_qty in bundle_items)
 
-    booking_items: list[tuple[Service, int]] = []
-    if qty_entries:
-        services_by_id = {
+    all_choice_ids = set(qty_entries.keys()) | set(service_qty_entries.keys())
+    services_by_id = (
+        {
             s.id: s
-            for s in Service.query.filter(Service.id.in_(list(qty_entries.keys()))).all()
+            for s in Service.query.filter(Service.id.in_(list(all_choice_ids))).all()
         }
-        for sid, qty in qty_entries.items():
-            svc = services_by_id.get(sid)
-            if not svc or svc.service_status != "Active":
-                raise PricingError("One of the selected bookings is no longer available.")
-            if selected_zoo_id and svc.zoo_id != selected_zoo_id:
-                raise PricingError("Selected booking is not available for your chosen zoo.")
-            booking_items.append((svc, qty))
+        if all_choice_ids
+        else {}
+    )
 
-    if not bundle_items and not booking_items:
-        raise PricingError("Please select a Booking Bundle or enter Guest Quantity for at least one Booking.")
+    booking_items: list[tuple[Service, int]] = []
+    for sid, qty in qty_entries.items():
+        svc = services_by_id.get(sid)
+        if not svc or svc.service_status != "Active":
+            raise PricingError("One of the selected bookings is no longer available.")
+        if selected_zoo_id and svc.zoo_id != selected_zoo_id:
+            raise PricingError("Selected booking is not available for your chosen zoo.")
+        booking_items.append((svc, qty))
 
-    primary_service = booking_items[0][0] if booking_items else None
+    service_items: list[tuple[Service, int]] = []
+    for sid, qty in service_qty_entries.items():
+        svc = services_by_id.get(sid)
+        if not svc or svc.service_status != "Active":
+            raise PricingError("One of the selected services is no longer available.")
+        if selected_zoo_id and svc.zoo_id != selected_zoo_id:
+            raise PricingError("Selected service is not available for your chosen zoo.")
+        service_items.append((svc, qty))
+
+    if not bundle_items and not booking_items and not service_items:
+        raise PricingError("Please select a Booking Bundle, Booking, or Service.")
+
+    primary_service = (
+        booking_items[0][0]
+        if booking_items
+        else (service_items[0][0] if service_items else None)
+    )
     bundle_services: list[Service] = []
     all_bundle_svc_ids: set[int] = set()
     for b_obj, _ in bundle_items:
@@ -835,8 +895,16 @@ def _parse_structured_booking_selection(mapping, selected_zoo_id: int | None):
             .first()
         )
 
-    total_guests = bundle_guests + sum(qty for _, qty in booking_items)
+    base_guests = bundle_guests + sum(qty for _, qty in booking_items)
+    if base_guests > 0:
+        total_guests = max(base_guests, max((qty for _, qty in service_items), default=0))
+    else:
+        total_guests = sum(qty for _, qty in service_items)
+
     involved_services = [svc for svc, _ in booking_items]
+    for svc, _ in service_items:
+        if all(existing.id != svc.id for existing in involved_services):
+            involved_services.append(svc)
     for bs in bundle_services:
         if all(existing.id != bs.id for existing in involved_services):
             involved_services.append(bs)
@@ -850,6 +918,7 @@ def _parse_structured_booking_selection(mapping, selected_zoo_id: int | None):
         "bundle_guests": bundle_guests,
         "bundle_items": bundle_items,
         "booking_items": booking_items,
+        "service_items": service_items,
         "guests": total_guests,
         "involved_services": involved_services,
         "bundle_services": bundle_services,
@@ -893,6 +962,7 @@ def my_bookings():
         bundle_guests = parsed_sel["bundle_guests"]
         bundle_items = parsed_sel["bundle_items"]
         booking_items = parsed_sel["booking_items"]
+        service_items = parsed_sel["service_items"]
         guests = parsed_sel["guests"]
         involved_services = parsed_sel["involved_services"]
 
@@ -1024,6 +1094,7 @@ def my_bookings():
                 bundle_guests=(bundle_guests if structured else None),
                 bundle_items=(bundle_items if structured else None),
                 booking_items=(booking_items if structured else None),
+                service_items=(service_items if structured else None),
                 promotion=promotion,
                 add_ons=add_ons,
                 loyalty_points=loyalty_points,
@@ -1044,6 +1115,8 @@ def my_bookings():
                 parts.append(f"{b_obj.name} ({b_qty})")
             for item_svc, item_qty in (booking_items or []):
                 parts.append(f"{item_qty}x {item_svc.name}")
+            for svc_item, svc_qty in (service_items or []):
+                parts.append(f"{svc_qty}x {svc_item.name}")
             display_service_name = (" + ".join(parts) if parts else service.name)[:100]
         else:
             display_service_name = service.name[:100]
@@ -1288,6 +1361,18 @@ def my_bookings():
         if not selected_service_id and services:
             selected_service_id = services[0].id
 
+    booking_services = [s for s in services if _is_booking_pass_service(s)] or list(services)
+    booking_service_ids = {s.id for s in booking_services}
+    raw_tab = (request.args.get("tab") or "").strip().lower()
+    if raw_tab in {"bundle", "bookings", "services"}:
+        active_select_tab = raw_tab
+    elif selected_service_id:
+        active_select_tab = "bookings" if selected_service_id in booking_service_ids else "services"
+    elif bundles:
+        active_select_tab = "bundle"
+    else:
+        active_select_tab = "bookings"
+
     opening_disp, closing_disp, _ = get_zoo_visiting_hours(selected_zoo_id, [availability_service] if availability_service else services)
     bundle_excluded_service_ids = {
         bundle.id: sorted(bundle.included_service_choice_ids(services))
@@ -1296,6 +1381,9 @@ def my_bookings():
     return render_template(
         "visitor/bookings.html",
         services=services,
+        booking_services=booking_services,
+        booking_service_ids=sorted(booking_service_ids),
+        active_select_tab=active_select_tab,
         catalog_services=catalog_services,
         total_bookings=total_bookings,
         total_spent=total_spent,
@@ -1445,6 +1533,7 @@ def booking_quote():
     bundle_guests = parsed_sel["bundle_guests"]
     bundle_items = parsed_sel["bundle_items"]
     booking_items = parsed_sel["booking_items"]
+    service_items = parsed_sel["service_items"]
     guests = parsed_sel["guests"]
     involved_services = parsed_sel["involved_services"]
 
@@ -1499,6 +1588,7 @@ def booking_quote():
             bundle_guests=(bundle_guests if structured else None),
             bundle_items=(bundle_items if structured else None),
             booking_items=(booking_items if structured else None),
+            service_items=(service_items if structured else None),
             promotion=promotion,
             add_ons=add_ons,
             loyalty_points=max(request.args.get("loyalty_points", type=int) or 0, 0),

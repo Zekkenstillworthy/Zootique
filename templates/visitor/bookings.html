@@ -1010,7 +1010,7 @@
         <p class="vb-hero-desc">Secure park passes, book guided habitat tours, and explore real-time visitor availability.</p>
       </div>
       <div class="vb-hero-actions" style="display:flex;gap:0.6rem;flex-wrap:wrap;align-items:center;">
-        <a href="#vb-services-showcase" class="vb-btn-outline-warm">
+        <a href="#vb-select-bookings" class="vb-btn-outline-warm" onclick="if(typeof vbSwitchSelectTab==='function'){vbSwitchSelectTab('services');}">
           <i class="fa-solid fa-compass"></i> Services
         </a>
         <a href="{{ url_for('visitor.my_reservations') }}" class="vb-btn-outline-warm">
@@ -1187,6 +1187,67 @@
             border-radius: 999px;
           }
 
+          .vb-tabs-nav {
+            display: flex;
+            align-items: center;
+            gap: 0.55rem;
+            flex-wrap: wrap;
+            margin-bottom: 1rem;
+            padding-bottom: 0.9rem;
+            border-bottom: 1.5px solid var(--vb-border);
+          }
+          .vb-tab-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.58rem 1.05rem;
+            border-radius: 12px;
+            border: 1.5px solid var(--vb-border);
+            background: #ffffff;
+            color: var(--vb-text-muted);
+            font-family: var(--vb-font-display);
+            font-size: 0.9rem;
+            font-weight: 800;
+            cursor: pointer;
+            transition: all 0.16s ease;
+          }
+          .vb-tab-btn:hover {
+            border-color: var(--vb-forest);
+            color: var(--vb-forest);
+            background: var(--vb-forest-light);
+          }
+          .vb-tab-btn.is-active {
+            background: var(--vb-forest);
+            border-color: var(--vb-forest);
+            color: #ffffff;
+            box-shadow: 0 4px 12px rgba(20, 56, 35, 0.16);
+          }
+          .vb-tab-btn.is-active i {
+            color: #fca000 !important;
+          }
+          .vb-tab-badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 20px;
+            height: 20px;
+            padding: 0 6px;
+            border-radius: 999px;
+            font-size: 0.72rem;
+            font-weight: 800;
+            background: #e2e8f0;
+            color: var(--vb-forest);
+          }
+          .vb-tab-btn.is-active .vb-tab-badge {
+            background: rgba(255, 255, 255, 0.2);
+            color: #ffffff;
+          }
+          .vb-tab-panel {
+            display: none;
+          }
+          .vb-tab-panel.is-active {
+            display: block;
+          }
           .vb-subblock {
             background: #ffffff;
             border: 1px solid var(--vb-border);
@@ -1415,7 +1476,7 @@
                 <span>Select Bookings</span>
                 <span style="color:var(--vb-terracotta);">*</span>
               </h3>
-              <div class="vb-sb-sub">Choose a Booking Bundle and/or individual Bookings. Any booking already included in a selected bundle is automatically excluded from Booking Choices below.</div>
+              <div class="vb-sb-sub">Switch between Booking Bundles, individual Bookings, and Services. Any Booking or Service included in a selected Booking Bundle is automatically excluded.</div>
             </div>
             <div class="vb-sb-status-pill" id="vb-sb-status-pill">
               <i class="fa-solid fa-layer-group"></i>
@@ -1423,8 +1484,47 @@
             </div>
           </div>
 
-          <!-- 1. BOOKING BUNDLES -->
-          <div class="vb-subblock" id="vb-bundle-section">
+          <div class="vb-tabs-nav" id="vb-select-tabs" role="tablist" aria-label="Booking selection tabs">
+            <button type="button"
+                    role="tab"
+                    id="vb-tab-btn-bundle"
+                    class="vb-tab-btn{% if active_select_tab == 'bundle' %} is-active{% endif %}"
+                    data-tab="bundle"
+                    aria-selected="{{ 'true' if active_select_tab == 'bundle' else 'false' }}"
+                    aria-controls="vb-bundle-section"
+                    onclick="vbSwitchSelectTab('bundle')">
+              <i class="fa-solid fa-gift" style="color:var(--vb-terracotta);"></i>
+              <span>Booking Bundle</span>
+              <span class="vb-tab-badge" id="vb-tab-badge-bundle">0</span>
+            </button>
+            <button type="button"
+                    role="tab"
+                    id="vb-tab-btn-bookings"
+                    class="vb-tab-btn{% if active_select_tab == 'bookings' %} is-active{% endif %}"
+                    data-tab="bookings"
+                    aria-selected="{{ 'true' if active_select_tab == 'bookings' else 'false' }}"
+                    aria-controls="vb-booking-choices-section"
+                    onclick="vbSwitchSelectTab('bookings')">
+              <i class="fa-solid fa-ticket" style="color:var(--vb-terracotta);"></i>
+              <span>Bookings</span>
+              <span class="vb-tab-badge" id="vb-tab-badge-bookings">0</span>
+            </button>
+            <button type="button"
+                    role="tab"
+                    id="vb-tab-btn-services"
+                    class="vb-tab-btn{% if active_select_tab == 'services' %} is-active{% endif %}"
+                    data-tab="services"
+                    aria-selected="{{ 'true' if active_select_tab == 'services' else 'false' }}"
+                    aria-controls="vb-services-section"
+                    onclick="vbSwitchSelectTab('services')">
+              <i class="fa-solid fa-compass" style="color:var(--vb-terracotta);"></i>
+              <span>Services</span>
+              <span class="vb-tab-badge" id="vb-tab-badge-services">0</span>
+            </button>
+          </div>
+
+          <!-- 1. BOOKING BUNDLES TAB -->
+          <div class="vb-subblock vb-tab-panel{% if active_select_tab == 'bundle' %} is-active{% endif %}" id="vb-bundle-section" role="tabpanel" aria-labelledby="vb-tab-btn-bundle">
             <div class="vb-exp-section-header">
               <div>
                 <div class="vb-exp-section-title">
@@ -1526,8 +1626,10 @@
             </div>
           </div>
 
-          <!-- 2. BOOKINGS (Individual Booking Choices with Per-Booking Guest Quantity & Inclusion) -->
-          <div class="vb-subblock" id="vb-booking-choices-section">
+          <!-- 2. BOOKINGS TAB (Individual Booking Choices with Per-Booking Guest Quantity & Inclusion) -->
+          {% set effective_booking_services = booking_services if booking_services is defined else services %}
+          {% set effective_booking_ids = booking_service_ids if booking_service_ids is defined else [] %}
+          <div class="vb-subblock vb-tab-panel{% if active_select_tab == 'bookings' %} is-active{% endif %}" id="vb-booking-choices-section" role="tabpanel" aria-labelledby="vb-tab-btn-bookings">
             <div class="vb-exp-section-header">
               <div>
                 <div class="vb-exp-section-title">
@@ -1546,9 +1648,9 @@
             <div id="vb-bundle-exclusion-notice" class="vb-exclusion-banner" role="status" aria-live="polite"></div>
 
             <div class="vb-exp-list" id="vb-exp-list">
-              {% for service in services %}
+              {% for service in effective_booking_services %}
               {% set svc_inclusions = service.get_inclusion_items() %}
-              {% set init_qty = 1 if selected_service_id == service.id else 0 %}
+              {% set init_qty = 1 if (selected_service_id == service.id and active_select_tab != 'services') else 0 %}
               <div class="vb-exp-item vb-booking-choice-item{% if init_qty > 0 %} is-selected{% endif %}"
                    data-service-id="{{ service.id }}"
                    data-service-name="{{ service.name }}"
@@ -1576,6 +1678,9 @@
                       {% endif %}
                       <span style="font-size:0.71rem;font-weight:700;color:var(--vb-text-muted);background:#f1f5f9;padding:2px 7px;border-radius:99px;">
                         Max {{ service.max_guest_capacity or 50 }} guests
+                      </span>
+                      <span class="vb-booking-dup-badge" style="display:none;font-size:0.71rem;font-weight:700;color:#92400e;background:#fef3c7;padding:2px 8px;border-radius:99px;">
+                        Selected in Services tab
                       </span>
                     </div>
                     {% if svc_inclusions %}
@@ -1622,6 +1727,115 @@
             </div>
           </div>
 
+          <!-- 3. SERVICES TAB (Select Services styled like Booking Bundles UI with Participating Guest Qty, Inclusions, Category Selection & Bundle Exclusion) -->
+          <div class="vb-subblock vb-tab-panel{% if active_select_tab == 'services' %} is-active{% endif %}" id="vb-services-section" role="tabpanel" aria-labelledby="vb-tab-btn-services">
+            <div class="vb-exp-section-header">
+              <div>
+                <div class="vb-exp-section-title">
+                  <i class="fa-solid fa-compass" style="color:var(--vb-terracotta);"></i> Select Services
+                  <span style="font-size:0.74rem;font-weight:600;color:var(--vb-text-muted);">(Optional · Multi-select)</span>
+                </div>
+                <div class="vb-exp-section-sub">Choose park services, set Participating Guests, and view inclusions. Services included in a selected Booking Bundle are automatically excluded.</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:0.65rem;flex-wrap:wrap;justify-content:flex-end;">
+                <div class="vb-cat-pills" id="vb-service-category-pills" aria-label="Service category selection">
+                  <button type="button" class="vb-cat-pill is-selected" data-cat="" onclick="vbFilterServicesByCategory('')">All</button>
+                  {% for val, label in service_categories or [] %}
+                  <button type="button" class="vb-cat-pill" data-cat="{{ val }}" onclick="vbFilterServicesByCategory('{{ val|escape }}')">{{ label }}</button>
+                  {% endfor %}
+                </div>
+                <button type="button" id="vb-clear-services-btn" onclick="vbClearServices()" style="display:none;background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;border-radius:8px;padding:0.35rem 0.75rem;font-size:0.78rem;font-weight:700;cursor:pointer;">
+                  <i class="fa-solid fa-xmark" style="margin-right:4px;"></i>Clear Services
+                </button>
+              </div>
+            </div>
+
+            <div id="vb-service-exclusion-notice" class="vb-exclusion-banner" role="status" aria-live="polite"></div>
+
+            <div class="vb-exp-list" id="vb-service-list">
+              {% for service in services %}
+              {% set svc_inclusions = service.get_inclusion_items() %}
+              {% set init_svc_qty = 1 if (selected_service_id == service.id and active_select_tab == 'services') else 0 %}
+              <div class="vb-exp-item vb-service-choice-item{% if init_svc_qty > 0 %} is-selected{% endif %}"
+                   data-service-id="{{ service.id }}"
+                   data-service-name="{{ service.name }}"
+                   data-price="{{ service.price or 0 }}"
+                   data-max-capacity="{{ service.max_guest_capacity or 50 }}"
+                   data-category="{{ service.category or '' }}"
+                   role="checkbox"
+                   aria-checked="{{ 'true' if init_svc_qty > 0 else 'false' }}"
+                   tabindex="0"
+                   onclick="vbToggleServiceChoice('{{ service.id }}')">
+                <div class="vb-exp-main">
+                  <input type="checkbox"
+                         class="vb-service-choice-check"
+                         data-service-id="{{ service.id }}"
+                         {% if init_svc_qty > 0 %}checked{% endif %}
+                         style="accent-color: var(--vb-forest); width: 18px; height: 18px; margin-top: 3px; cursor: pointer; flex-shrink: 0;"
+                         onclick="event.stopPropagation(); vbToggleServiceChoice('{{ service.id }}', this.checked)">
+                  {% if service.image_url %}
+                  <img src="{{ service.image_url }}" alt="{{ service.name }}" style="width:46px;height:46px;border-radius:10px;object-fit:cover;border:1px solid var(--vb-border);flex-shrink:0;" onerror="this.style.display='none';">
+                  {% endif %}
+                  <div style="flex:1;min-width:0;">
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                      <span class="vb-exp-name">{{ service.name }}</span>
+                      {% if service.category %}
+                      <span style="font-size:0.72rem;font-weight:700;color:#166534;background:#dcfce7;padding:2px 8px;border-radius:99px;">{{ service.category }}</span>
+                      {% endif %}
+                      <span style="font-size:0.71rem;font-weight:700;color:var(--vb-text-muted);background:#f1f5f9;padding:2px 7px;border-radius:99px;">
+                        Max {{ service.max_guest_capacity or 50 }} participating guests
+                      </span>
+                      <span class="vb-service-dup-badge" style="display:none;font-size:0.71rem;font-weight:700;color:#92400e;background:#fef3c7;padding:2px 8px;border-radius:99px;">
+                        Already selected in Bookings tab
+                      </span>
+                    </div>
+                    {% if svc_inclusions %}
+                    <div style="margin-top:0.45rem;">
+                      <div style="font-size:0.72rem;font-weight:800;text-transform:uppercase;letter-spacing:0.04em;color:var(--vb-text-muted);margin-bottom:0.2rem;">Inclusions</div>
+                      <ul style="margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:2px;">
+                        {% for inc in svc_inclusions %}
+                        <li style="font-size:0.78rem;color:var(--vb-text-muted);display:flex;align-items:flex-start;gap:5px;">
+                          <i class="fa-solid fa-circle-check" style="color:#16a34a;font-size:0.72rem;margin-top:3px;flex-shrink:0;"></i>
+                          <span>{{ inc }}</span>
+                        </li>
+                        {% endfor %}
+                      </ul>
+                    </div>
+                    {% endif %}
+                  </div>
+                </div>
+
+                <div class="vb-exp-right">
+                  <div class="vb-exp-price">
+                    ₱{{ "{:,.2f}".format(service.price or 0) }}
+                    <span style="font-size:0.74rem;font-weight:600;color:var(--vb-text-muted);display:block;margin-top:2px;">/ participating guest</span>
+                  </div>
+                  <div class="vb-qty-box vb-service-qty-wrap" onclick="event.stopPropagation();">
+                    <span class="vb-qty-label">Participating Guests:</span>
+                    <button type="button" class="vb-qty-btn vb-service-qty-minus" aria-label="Decrease {{ service.name }} participating guests" onclick="vbStepServiceQty('{{ service.id }}', -1)">−</button>
+                    <input type="number"
+                           name="service_qty_{{ service.id }}"
+                           class="vb-qty-num vb-service-qty-input"
+                           data-service-id="{{ service.id }}"
+                           min="0"
+                           max="{{ service.max_guest_capacity or 50 }}"
+                           value="{{ init_svc_qty }}"
+                           aria-label="Participating Guests for {{ service.name }}"
+                           onchange="vbSetServiceQty('{{ service.id }}', this.value)"
+                           oninput="vbSetServiceQty('{{ service.id }}', this.value, true)">
+                    <button type="button" class="vb-qty-btn vb-service-qty-plus" aria-label="Increase {{ service.name }} participating guests" onclick="vbStepServiceQty('{{ service.id }}', 1)">+</button>
+                  </div>
+                </div>
+              </div>
+              {% else %}
+              <div style="font-size:0.88rem;color:var(--vb-text-muted);padding:1rem;text-align:center;">No services available.</div>
+              {% endfor %}
+              <div id="vb-service-cat-empty" style="display:none;font-size:0.86rem;color:var(--vb-text-muted);padding:1rem;text-align:center;background:#FCFAF7;border:1.5px dashed var(--vb-border);border-radius:12px;">
+                No available services match this category.
+              </div>
+            </div>
+          </div>
+
           <!-- 3. TOTAL OF GUESTS (AT THE END OF SELECT BOOKINGS) -->
           <div class="vb-total-guests-bar" id="vb-total-guests-summary" aria-live="polite">
             <div>
@@ -1646,6 +1860,28 @@
 
         <script>
         var _vbActiveCategory = '';
+        var _vbActiveServiceCategory = '';
+        var _vbActiveSelectTab = {{ (active_select_tab or 'bundle')|tojson }};
+
+        function vbSwitchSelectTab(tabName) {
+          var validTabs = ['bundle', 'bookings', 'services'];
+          var target = validTabs.indexOf(tabName) !== -1 ? tabName : 'bundle';
+          _vbActiveSelectTab = target;
+          var panelMap = {
+            bundle: 'vb-bundle-section',
+            bookings: 'vb-booking-choices-section',
+            services: 'vb-services-section'
+          };
+          document.querySelectorAll('#vb-select-tabs .vb-tab-btn').forEach(function(btn) {
+            var isAct = btn.getAttribute('data-tab') === target;
+            btn.classList.toggle('is-active', isAct);
+            btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
+          });
+          Object.keys(panelMap).forEach(function(key) {
+            var panel = document.getElementById(panelMap[key]);
+            if (panel) panel.classList.toggle('is-active', key === target);
+          });
+        }
 
         function vbShowCapacityNotice(message) {
           var notice = document.getElementById('capacity-notice');
@@ -1676,6 +1912,21 @@
             btn.classList.toggle('is-selected', (btn.getAttribute('data-cat') || '') === _vbActiveCategory);
           });
           vbSyncSelectBookings(false);
+        }
+
+        function vbFilterServicesByCategory(cat) {
+          _vbActiveServiceCategory = cat || '';
+          document.querySelectorAll('#vb-service-category-pills [data-cat]').forEach(function(btn) {
+            btn.classList.toggle('is-selected', (btn.getAttribute('data-cat') || '') === _vbActiveServiceCategory);
+          });
+          vbSyncSelectBookings(false);
+        }
+
+        function vbClearServices() {
+          document.querySelectorAll('.vb-service-qty-input').forEach(function(inp) {
+            inp.value = '0';
+          });
+          vbSyncSelectBookings(true);
         }
 
         function vbToggleBundle(bundleId, explicitChecked) {
@@ -1731,7 +1982,7 @@
 
         function vbToggleBookingChoice(svcId, explicitChecked) {
           var card = document.querySelector('.vb-booking-choice-item[data-service-id="' + svcId + '"]');
-          if (!card || card.getAttribute('data-bundle-excluded') === '1') return;
+          if (!card || card.getAttribute('data-bundle-excluded') === '1' || card.getAttribute('data-service-dup') === '1') return;
           var qtyInput = card.querySelector('.vb-booking-qty-input');
           if (!qtyInput) return;
           var cur = parseInt(qtyInput.value || '0', 10) || 0;
@@ -1742,7 +1993,7 @@
 
         function vbStepBookingQty(svcId, delta) {
           var card = document.querySelector('.vb-booking-choice-item[data-service-id="' + svcId + '"]');
-          if (!card || card.getAttribute('data-bundle-excluded') === '1') return;
+          if (!card || card.getAttribute('data-bundle-excluded') === '1' || card.getAttribute('data-service-dup') === '1') return;
           var qtyInput = card.querySelector('.vb-booking-qty-input');
           if (!qtyInput) return;
           var max = parseInt(card.getAttribute('data-max-capacity') || '50', 10);
@@ -1754,8 +2005,46 @@
 
         function vbSetBookingQty(svcId, rawVal, allowTyping) {
           var card = document.querySelector('.vb-booking-choice-item[data-service-id="' + svcId + '"]');
-          if (!card || card.getAttribute('data-bundle-excluded') === '1') return;
+          if (!card || card.getAttribute('data-bundle-excluded') === '1' || card.getAttribute('data-service-dup') === '1') return;
           var qtyInput = card.querySelector('.vb-booking-qty-input');
+          if (!qtyInput) return;
+          var max = parseInt(card.getAttribute('data-max-capacity') || '50', 10);
+          var trimmed = String(rawVal || '').trim();
+          if (allowTyping && trimmed === '') return;
+          var val = parseInt(trimmed || '0', 10);
+          if (!Number.isFinite(val)) val = 0;
+          val = Math.max(0, Math.min(max, val));
+          if (!allowTyping) qtyInput.value = String(val);
+          vbSyncSelectBookings(false);
+        }
+
+        function vbToggleServiceChoice(svcId, explicitChecked) {
+          var card = document.querySelector('.vb-service-choice-item[data-service-id="' + svcId + '"]');
+          if (!card || card.getAttribute('data-bundle-excluded') === '1' || card.getAttribute('data-booking-dup') === '1') return;
+          var qtyInput = card.querySelector('.vb-service-qty-input');
+          if (!qtyInput) return;
+          var cur = parseInt(qtyInput.value || '0', 10) || 0;
+          var shouldEnable = (typeof explicitChecked === 'boolean') ? explicitChecked : (cur === 0);
+          qtyInput.value = shouldEnable ? String(Math.max(1, cur)) : '0';
+          vbSyncSelectBookings(true);
+        }
+
+        function vbStepServiceQty(svcId, delta) {
+          var card = document.querySelector('.vb-service-choice-item[data-service-id="' + svcId + '"]');
+          if (!card || card.getAttribute('data-bundle-excluded') === '1' || card.getAttribute('data-booking-dup') === '1') return;
+          var qtyInput = card.querySelector('.vb-service-qty-input');
+          if (!qtyInput) return;
+          var max = parseInt(card.getAttribute('data-max-capacity') || '50', 10);
+          var cur = parseInt(qtyInput.value || '0', 10) || 0;
+          var next = Math.max(0, Math.min(max, cur + delta));
+          qtyInput.value = String(next);
+          vbSyncSelectBookings(cur === 0 && next > 0 || (cur > 0 && next === 0));
+        }
+
+        function vbSetServiceQty(svcId, rawVal, allowTyping) {
+          var card = document.querySelector('.vb-service-choice-item[data-service-id="' + svcId + '"]');
+          if (!card || card.getAttribute('data-bundle-excluded') === '1' || card.getAttribute('data-booking-dup') === '1') return;
+          var qtyInput = card.querySelector('.vb-service-qty-input');
           if (!qtyInput) return;
           var max = parseInt(card.getAttribute('data-max-capacity') || '50', 10);
           var trimmed = String(rawVal || '').trim();
@@ -1770,11 +2059,28 @@
         function vbSelectExpById(svcId) {
           if (!svcId) return;
           var card = document.querySelector('.vb-booking-choice-item[data-service-id="' + svcId + '"]');
+          if (card) {
+            if (card.getAttribute('data-bundle-excluded') === '1') return;
+            var qtyInput = card.querySelector('.vb-booking-qty-input');
+            if (qtyInput && (parseInt(qtyInput.value || '0', 10) || 0) === 0) {
+              qtyInput.value = '1';
+            }
+            vbSwitchSelectTab('bookings');
+            vbSyncSelectBookings(true);
+            return;
+          }
+          vbSelectServiceById(svcId);
+        }
+
+        function vbSelectServiceById(svcId) {
+          if (!svcId) return;
+          var card = document.querySelector('.vb-service-choice-item[data-service-id="' + svcId + '"]');
           if (!card || card.getAttribute('data-bundle-excluded') === '1') return;
-          var qtyInput = card.querySelector('.vb-booking-qty-input');
+          var qtyInput = card.querySelector('.vb-service-qty-input');
           if (qtyInput && (parseInt(qtyInput.value || '0', 10) || 0) === 0) {
             qtyInput.value = '1';
           }
+          vbSwitchSelectTab('services');
           vbSyncSelectBookings(true);
         }
 
@@ -1784,6 +2090,7 @@
           if (!card) return;
           var chk = card.querySelector('.vb-bundle-check-native');
           if (chk) chk.checked = true;
+          vbSwitchSelectTab('bundle');
           vbSyncSelectBookings(true);
         }
 
@@ -1793,7 +2100,9 @@
           var guestsHidden = document.getElementById('new_guests');
           var svcSelect = document.getElementById('new_service_id');
           var clearBundleBtn = document.getElementById('vb-clear-bundle-btn');
+          var clearServicesBtn = document.getElementById('vb-clear-services-btn');
           var exclusionBanner = document.getElementById('vb-bundle-exclusion-notice');
+          var serviceExclusionBanner = document.getElementById('vb-service-exclusion-notice');
 
           var excludedIds = [];
           var excludedBundleNames = [];
@@ -1849,8 +2158,20 @@
               (activeBundles.length > 1 ? 'Clear Bundles' : 'Clear Bundle');
           }
 
+          // Track which IDs are currently active in the Services tab (for cross-tab duplicate awareness)
+          var activeServiceIdsRaw = [];
+          document.querySelectorAll('.vb-service-choice-item').forEach(function(sCard) {
+            var ssid = String(sCard.getAttribute('data-service-id') || '');
+            var sqInput = sCard.querySelector('.vb-service-qty-input');
+            var sqVal = sqInput ? (parseInt(sqInput.value || '0', 10) || 0) : 0;
+            if (ssid && sqVal > 0 && excludedIds.indexOf(ssid) === -1) {
+              activeServiceIdsRaw.push(ssid);
+            }
+          });
+
           var excludedNames = [];
           var chosenBookings = [];
+          var chosenBookingIds = [];
           var bookingGuestSum = 0;
 
           document.querySelectorAll('.vb-booking-choice-item').forEach(function(card) {
@@ -1863,6 +2184,7 @@
             var chk = card.querySelector('.vb-booking-choice-check');
             var minusBtn = card.querySelector('.vb-booking-qty-minus');
             var plusBtn = card.querySelector('.vb-booking-qty-plus');
+            var dupBadge = card.querySelector('.vb-booking-dup-badge');
 
             card.setAttribute('data-bundle-excluded', isExcluded ? '1' : '0');
             if (isExcluded) {
@@ -1872,14 +2194,110 @@
                 qtyInput.disabled = true;
               }
               if (chk) chk.checked = false;
+              if (dupBadge) dupBadge.style.display = 'none';
+              card.setAttribute('data-service-dup', '0');
               card.classList.remove('is-selected');
               card.style.display = 'none';
               return;
             }
 
-            if (qtyInput) qtyInput.disabled = false;
+            var qty = qtyInput ? (parseInt(qtyInput.value || '0', 10) || 0) : 0;
+            qty = Math.max(0, Math.min(sMax, qty));
+            var isDupInServices = qty === 0 && activeServiceIdsRaw.indexOf(sid) !== -1;
+            card.setAttribute('data-service-dup', isDupInServices ? '1' : '0');
+            if (dupBadge) dupBadge.style.display = isDupInServices ? 'inline-block' : 'none';
+
+            if (qtyInput) qtyInput.disabled = isDupInServices;
+            if (chk) chk.disabled = isDupInServices;
             var matchesCat = !_vbActiveCategory || sCat === _vbActiveCategory;
             card.style.display = matchesCat ? 'flex' : 'none';
+            card.style.opacity = isDupInServices ? '0.68' : '1';
+
+            if (qtyInput && String(qtyInput.value).trim() !== '' && parseInt(qtyInput.value, 10) !== qty) {
+              qtyInput.value = String(qty);
+            }
+            card.classList.toggle('is-selected', qty > 0);
+            if (chk) chk.checked = qty > 0;
+            if (minusBtn) minusBtn.disabled = isDupInServices || qty <= 0;
+            if (plusBtn) plusBtn.disabled = isDupInServices || qty >= sMax;
+
+            if (qty > 0) {
+              bookingGuestSum += qty;
+              chosenBookings.push({ id: sid, name: sName, guests: qty });
+              if (chosenBookingIds.indexOf(sid) === -1) chosenBookingIds.push(sid);
+            }
+          });
+
+          if (exclusionBanner) {
+            if (activeBundles.length > 0 && excludedNames.length > 0) {
+              exclusionBanner.style.display = 'flex';
+              exclusionBanner.innerHTML = '<i class="fa-solid fa-circle-info"></i><span>Excluded from Bookings because they are already included in <strong>' + excludedBundleNames.join(', ') + '</strong>: <strong>' + excludedNames.join(', ') + '</strong></span>';
+            } else {
+              exclusionBanner.style.display = 'none';
+              exclusionBanner.innerHTML = '';
+            }
+          }
+
+          var excludedServiceNames = [];
+          var chosenServices = [];
+          var serviceGuestSum = 0;
+          var maxServiceQty = 0;
+          var visibleServiceCards = 0;
+
+          document.querySelectorAll('.vb-service-choice-item').forEach(function(card) {
+            var sid = String(card.getAttribute('data-service-id') || '');
+            var sName = card.getAttribute('data-service-name') || '';
+            var sCat = card.getAttribute('data-category') || '';
+            var sMax = parseInt(card.getAttribute('data-max-capacity') || '50', 10);
+            var isExcluded = excludedIds.indexOf(sid) !== -1;
+            var isDupBooking = !isExcluded && chosenBookingIds.indexOf(sid) !== -1;
+            var qtyInput = card.querySelector('.vb-service-qty-input');
+            var chk = card.querySelector('.vb-service-choice-check');
+            var minusBtn = card.querySelector('.vb-service-qty-minus');
+            var plusBtn = card.querySelector('.vb-service-qty-plus');
+            var dupBadge = card.querySelector('.vb-service-dup-badge');
+
+            card.setAttribute('data-bundle-excluded', isExcluded ? '1' : '0');
+            card.setAttribute('data-booking-dup', isDupBooking ? '1' : '0');
+            if (isExcluded) {
+              if (sName) excludedServiceNames.push(sName);
+              if (qtyInput) {
+                qtyInput.value = '0';
+                qtyInput.disabled = true;
+              }
+              if (chk) { chk.checked = false; chk.disabled = true; }
+              if (dupBadge) dupBadge.style.display = 'none';
+              card.classList.remove('is-selected');
+              card.setAttribute('aria-checked', 'false');
+              card.style.display = 'none';
+              return;
+            }
+
+            if (isDupBooking) {
+              if (qtyInput) {
+                qtyInput.value = '0';
+                qtyInput.disabled = true;
+              }
+              if (chk) { chk.checked = false; chk.disabled = true; }
+              if (dupBadge) dupBadge.style.display = 'inline-block';
+              card.classList.remove('is-selected');
+              card.setAttribute('aria-checked', 'false');
+              var matchesDupCat = !_vbActiveServiceCategory || sCat === _vbActiveServiceCategory;
+              card.style.display = matchesDupCat ? 'flex' : 'none';
+              card.style.opacity = '0.68';
+              if (matchesDupCat) visibleServiceCards++;
+              if (minusBtn) minusBtn.disabled = true;
+              if (plusBtn) plusBtn.disabled = true;
+              return;
+            }
+
+            if (qtyInput) qtyInput.disabled = false;
+            if (chk) chk.disabled = false;
+            if (dupBadge) dupBadge.style.display = 'none';
+            card.style.opacity = '1';
+            var matchesSvcCat = !_vbActiveServiceCategory || sCat === _vbActiveServiceCategory;
+            card.style.display = matchesSvcCat ? 'flex' : 'none';
+            if (matchesSvcCat) visibleServiceCards++;
 
             var qty = qtyInput ? (parseInt(qtyInput.value || '0', 10) || 0) : 0;
             qty = Math.max(0, Math.min(sMax, qty));
@@ -1887,28 +2305,55 @@
               qtyInput.value = String(qty);
             }
             card.classList.toggle('is-selected', qty > 0);
+            card.setAttribute('aria-checked', qty > 0 ? 'true' : 'false');
             if (chk) chk.checked = qty > 0;
             if (minusBtn) minusBtn.disabled = qty <= 0;
             if (plusBtn) plusBtn.disabled = qty >= sMax;
 
             if (qty > 0) {
-              bookingGuestSum += qty;
-              chosenBookings.push({ id: sid, name: sName, guests: qty });
+              serviceGuestSum += qty;
+              if (qty > maxServiceQty) maxServiceQty = qty;
+              chosenServices.push({ id: sid, name: sName, guests: qty });
             }
           });
 
-          if (exclusionBanner) {
-            if (activeBundles.length > 0 && excludedNames.length > 0) {
-              exclusionBanner.style.display = 'flex';
-              exclusionBanner.innerHTML = '<i class="fa-solid fa-circle-info"></i><span>Excluded from Booking Choices because they are already included in <strong>' + excludedBundleNames.join(', ') + '</strong>: <strong>' + excludedNames.join(', ') + '</strong></span>';
+          var svcCatEmpty = document.getElementById('vb-service-cat-empty');
+          if (svcCatEmpty) {
+            var hasAnyServiceCards = document.querySelectorAll('.vb-service-choice-item').length > 0;
+            svcCatEmpty.style.display = (hasAnyServiceCards && visibleServiceCards === 0) ? 'block' : 'none';
+          }
+          if (clearServicesBtn) {
+            clearServicesBtn.style.display = chosenServices.length > 0 ? 'inline-flex' : 'none';
+          }
+          if (serviceExclusionBanner) {
+            if (activeBundles.length > 0 && excludedServiceNames.length > 0) {
+              serviceExclusionBanner.style.display = 'flex';
+              serviceExclusionBanner.innerHTML = '<i class="fa-solid fa-circle-info"></i><span>Excluded from Services because they are already included in <strong>' + excludedBundleNames.join(', ') + '</strong>: <strong>' + excludedServiceNames.join(', ') + '</strong></span>';
             } else {
-              exclusionBanner.style.display = 'none';
-              exclusionBanner.innerHTML = '';
+              serviceExclusionBanner.style.display = 'none';
+              serviceExclusionBanner.innerHTML = '';
             }
           }
 
-          var totalGuests = bundleGuests + bookingGuestSum;
+          var baseGuests = bundleGuests + bookingGuestSum;
+          var totalGuests = baseGuests > 0 ? Math.max(baseGuests, maxServiceQty) : serviceGuestSum;
           if (guestsHidden) guestsHidden.value = String(totalGuests);
+
+          var badgeBundleEl = document.getElementById('vb-tab-badge-bundle');
+          var badgeBookingsEl = document.getElementById('vb-tab-badge-bookings');
+          var badgeServicesEl = document.getElementById('vb-tab-badge-services');
+          if (badgeBundleEl) {
+            badgeBundleEl.textContent = String(activeBundles.length);
+            badgeBundleEl.classList.toggle('has-count', activeBundles.length > 0);
+          }
+          if (badgeBookingsEl) {
+            badgeBookingsEl.textContent = String(chosenBookings.length);
+            badgeBookingsEl.classList.toggle('has-count', chosenBookings.length > 0);
+          }
+          if (badgeServicesEl) {
+            badgeServicesEl.textContent = String(chosenServices.length);
+            badgeServicesEl.classList.toggle('has-count', chosenServices.length > 0);
+          }
 
           var totalCountEl = document.getElementById('vb-total-guests-count');
           var totalDetailEl = document.getElementById('vb-total-guests-breakdown');
@@ -1922,27 +2367,33 @@
           chosenBookings.forEach(function(item) {
             summaryParts.push(item.guests + '× ' + item.name);
           });
+          chosenServices.forEach(function(item) {
+            summaryParts.push(item.name + ' (' + item.guests + ' participating)');
+          });
           if (totalDetailEl) {
             totalDetailEl.textContent = summaryParts.length
               ? summaryParts.join(' · ')
-              : 'Select Booking Bundles or set Guest Quantity for any Booking above.';
+              : 'Select Booking Bundles, Bookings, or Services above.';
           }
           if (statusTextEl) {
             var countLabelParts = [];
             if (activeBundles.length) countLabelParts.push(activeBundles.length + ' Bundle' + (activeBundles.length !== 1 ? 's' : ''));
             if (chosenBookings.length) countLabelParts.push(chosenBookings.length + ' Booking' + (chosenBookings.length !== 1 ? 's' : ''));
+            if (chosenServices.length) countLabelParts.push(chosenServices.length + ' Service' + (chosenServices.length !== 1 ? 's' : ''));
             statusTextEl.textContent = countLabelParts.length
               ? countLabelParts.join(' · ') + ' (' + totalGuests + ' guests)'
               : '0 selected';
           }
 
           // Sync primary #new_service_id for calendar & availability
-          var primarySvcId = (chosenBookings.length > 0 ? chosenBookings[0].id : '') || bundleFirstSvcId || '';
+          var primarySvcId = (chosenBookings.length > 0 ? chosenBookings[0].id : '') ||
+                             (chosenServices.length > 0 ? chosenServices[0].id : '') ||
+                             bundleFirstSvcId || '';
           if (!primarySvcId && svcSelect && svcSelect.options.length > 1) {
             primarySvcId = svcSelect.options[1].value;
           }
           var prevSvcId = svcSelect ? svcSelect.value : '';
-          if (svcSelect && (chosenBookings.length > 0 || activeBundles.length > 0)) {
+          if (svcSelect && (chosenBookings.length > 0 || chosenServices.length > 0 || activeBundles.length > 0)) {
             svcSelect.value = primarySvcId;
             svcSelect.classList.add('has-value');
           } else if (svcSelect) {
@@ -1956,13 +2407,12 @@
               if (svcSelect) svcSelect.dispatchEvent(new Event('change', { bubbles: true }));
             } else {
               if (window._vbBooking.syncServiceDropdown) window._vbBooking.syncServiceDropdown();
-              if (window._vbBooking.syncAddOnsVisibility) window._vbBooking.syncAddOnsVisibility();
               if (window._vbBooking.updateFormState) window._vbBooking.updateFormState();
             }
           }
         }
         </script>
-        <!-- Promo, Add-ons, Points row (unchanged) -->
+        <!-- Promo & Points row -->
         <div class="vb-top-fields" style="margin-top:0.5rem;">
           <div class="vb-field-group" style="flex:1.2;min-width:280px;">
             <label class="vb-field-label" for="promo_code_input">
@@ -1991,25 +2441,6 @@
             <div id="promo-status-msg" style="display:none;margin-top:0.4rem;font-size:0.82rem;font-weight:700;border-radius:8px;padding:0.4rem 0.65rem;align-items:center;justify-content:space-between;">
               <span id="promo-status-text"></span>
               <button type="button" id="btn-remove-promo" style="background:none;border:none;color:inherit;cursor:pointer;padding:0 4px;font-size:0.85rem;" title="Remove promotion">&times;</button>
-            </div>
-          </div>
-          <div class="vb-field-group" style="flex:1.4;min-width:280px;">
-            <label class="vb-field-label">
-              <i class="fa-solid fa-plus" style="color:var(--vb-terracotta);"></i>
-              <span>Add-ons <span style="font-size:0.75rem;font-weight:600;color:var(--vb-text-muted);">(Select multiple)</span></span>
-            </label>
-            <div id="vb-addons-box" style="background:#ffffff;border:1.5px solid var(--vb-border);border-radius:12px;padding:0.45rem;max-height:135px;overflow-y:auto;display:flex;flex-direction:column;gap:0.35rem;">
-              {% for add_on in add_on_services or [] %}
-              <label class="vb-addon-item" data-service-id="{{ add_on.id }}" style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;padding:0.45rem 0.65rem;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;cursor:pointer;font-size:0.83rem;user-select:none;transition:all 0.15s ease;">
-                <span style="display:flex;align-items:center;gap:0.55rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                  <input type="checkbox" name="add_on_ids" value="{{ add_on.id }}" data-price="{{ add_on.price or 0 }}" class="vb-addon-check" style="accent-color:var(--vb-forest);width:16px;height:16px;cursor:pointer;flex-shrink:0;">
-                  <span style="font-weight:600;color:var(--vb-forest);overflow:hidden;text-overflow:ellipsis;">{{ add_on.name }}</span>
-                </span>
-                <span style="font-weight:700;color:var(--vb-terracotta);font-size:0.78rem;white-space:nowrap;flex-shrink:0;">+₱{{ "{:,.2f}".format(add_on.price or 0) }}</span>
-              </label>
-              {% else %}
-              <div style="font-size:0.8rem;color:var(--vb-text-muted);padding:0.5rem;text-align:center;">No add-ons available.</div>
-              {% endfor %}
             </div>
           </div>
           <div class="vb-field-group" style="flex:1;min-width:180px;">
@@ -2187,163 +2618,8 @@
     </div>
   </div>
 
-  <!-- EXPERIENCES & SERVICES SHOWCASE INSIDE BOOKINGS PAGE -->
-  {% set showcase_services = catalog_services if catalog_services is defined else services %}
-  <section id="vb-services-showcase" style="margin-top: 2.25rem; background: #ffffff; border: 1.5px solid var(--vb-border); border-radius: 20px; padding: 1.75rem; box-shadow: 0 8px 26px rgba(20,56,35,0.06);">
-    <div style="display:flex; justify-content:space-between; align-items:flex-end; gap:1rem; flex-wrap:wrap; margin-bottom:1.25rem;">
-      <div>
-        <div style="font-size:0.75rem; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:var(--vb-terracotta); margin-bottom:0.25rem;">
-          <i class="fa-solid fa-compass" style="margin-right:5px;"></i>Explore Park Offerings
-        </div>
-        <h2 style="margin:0; font-family:var(--vb-font-display); font-size:1.55rem; font-weight:800; color:var(--vb-forest);">
-          Experiences &amp; Services
-        </h2>
-        <p id="vb-services-count-label" style="margin:0.3rem 0 0; font-size:0.88rem; color:var(--vb-text-muted);">
-          Showing {{ showcase_services|length }} service{% if showcase_services|length != 1 %}s{% endif %} &amp; experience{% if showcase_services|length != 1 %}s{% endif %}
-        </p>
-      </div>
-      <a href="#vb-select-bookings" class="vb-btn-outline-warm" style="font-size:0.84rem; padding:0.5rem 0.95rem;">
-        <i class="fa-solid fa-arrow-up"></i> Go to Select Bookings
-      </a>
-    </div>
-
-    <div class="vb-cat-pills" id="vb-showcase-category-pills" style="margin-bottom:1.35rem;" role="navigation" aria-label="Service categories">
-      <button type="button" class="vb-cat-pill is-selected" data-cat="" onclick="vbFilterShowcaseByCategory('')">All Categories</button>
-      {% for val, label in service_categories or [] %}
-      <button type="button" class="vb-cat-pill" data-cat="{{ val }}" onclick="vbFilterShowcaseByCategory('{{ val|escape }}')">{{ label }}</button>
-      {% endfor %}
-    </div>
-
-    <div id="vb-services-showcase-grid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(250px, 1fr)); gap:1.25rem;">
-      {% for svc in showcase_services %}
-      {% set svc_inc = svc.get_inclusion_items() %}
-      <div class="vb-showcase-card"
-           data-service-id="{{ svc.id }}"
-           data-category="{{ svc.category or '' }}"
-           style="background:#FCFAF7; border:1.5px solid var(--vb-border); border-radius:16px; overflow:hidden; display:flex; flex-direction:column; transition:transform 0.16s, box-shadow 0.16s;">
-        <div style="position:relative; height:180px; background:#edf2ed;">
-          {% if svc.image_url %}
-          <img src="{{ svc.image_url }}" alt="{{ svc.name }}" style="width:100%; height:100%; object-fit:cover; display:block;" onerror="this.onerror=null; this.style.display='none';">
-          {% else %}
-          <div style="height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; color:var(--vb-text-muted); font-weight:700; font-size:0.85rem;">
-            <i class="fa-solid fa-paw" style="font-size:1.6rem; opacity:0.45; color:var(--vb-forest);"></i>
-            <span>{{ svc.category or 'Park Service' }}</span>
-          </div>
-          {% endif %}
-          {% if svc.service_status != 'Active' %}
-          <span style="position:absolute; top:10px; right:10px; background:#fef3c7; color:#92400e; border:1px solid #fde68a; font-size:0.72rem; font-weight:800; padding:3px 9px; border-radius:99px;">
-            Coming Soon
-          </span>
-          {% endif %}
-        </div>
-
-        <div style="padding:1.15rem; display:flex; flex-direction:column; gap:0.65rem; flex:1;">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.5rem; flex-wrap:wrap;">
-            <div style="font-weight:800; color:var(--vb-forest); font-size:1.05rem; line-height:1.3;">{{ svc.name }}</div>
-            {% if svc.category %}
-            <span style="display:inline-block; background:#dcfce7; color:#166534; font-size:0.72rem; font-weight:800; padding:3px 9px; border-radius:99px; white-space:nowrap;">
-              {{ svc.category }}
-            </span>
-            {% endif %}
-          </div>
-
-          {% if svc_inc %}
-          <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:10px; padding:0.65rem 0.8rem; flex:1;">
-            <div style="font-size:0.7rem; color:var(--vb-forest); font-weight:800; text-transform:uppercase; letter-spacing:0.05em; margin-bottom:0.35rem;">
-              <i class="fa-solid fa-clipboard-check" style="margin-right:4px;"></i>Inclusions
-            </div>
-            <ul style="margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:0.28rem;">
-              {% for inc in svc_inc %}
-              <li style="display:flex; align-items:flex-start; gap:0.45rem; color:var(--vb-text-muted); font-size:0.82rem; line-height:1.38;">
-                <i class="fa-solid fa-circle-check" style="color:#16a34a; margin-top:3px; font-size:0.74rem; flex-shrink:0;"></i>
-                <span>{{ inc }}</span>
-              </li>
-              {% endfor %}
-            </ul>
-          </div>
-          {% else %}
-          <div style="color:var(--vb-text-muted); font-size:0.84rem; flex:1;">Standard park experience admission.</div>
-          {% endif %}
-
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; margin-top:0.35rem; padding-top:0.5rem; border-top:1px solid #ece6dc;">
-            <div>
-              <span style="font-weight:800; color:var(--vb-terracotta); font-size:1.12rem;">₱{{ "{:,.2f}".format(svc.price or 0) }}</span>
-              <span style="font-size:0.74rem; color:var(--vb-text-muted); font-weight:600;">/ guest</span>
-            </div>
-            {% if svc.service_status == 'Active' %}
-            <button type="button"
-                    onclick="vbQuickSelectService('{{ svc.id }}')"
-                    style="background:var(--vb-forest); color:#ffffff; border:none; padding:0.5rem 0.95rem; border-radius:10px; font-weight:800; font-size:0.83rem; cursor:pointer; display:inline-flex; align-items:center; gap:0.4rem;">
-              <span>Book</span> <i class="fa-solid fa-arrow-right" style="font-size:0.74rem;"></i>
-            </button>
-            {% else %}
-            <span aria-disabled="true" style="background:#e2e8f0; color:#64748b; padding:0.48rem 0.95rem; border-radius:10px; font-weight:800; font-size:0.82rem; display:inline-flex; align-items:center; cursor:not-allowed;">
-              Coming Soon
-            </span>
-            {% endif %}
-          </div>
-        </div>
-      </div>
-      {% else %}
-      <div id="vb-services-empty" style="grid-column:1 / -1; background:#FCFAF7; border:1.5px dashed var(--vb-border); border-radius:14px; padding:1.75rem; text-align:center; color:var(--vb-text-muted); font-weight:700;">
-        No services available for this park yet.
-      </div>
-      {% endfor %}
-      {% if showcase_services %}
-      <div id="vb-services-filter-empty" style="display:none; grid-column:1 / -1; background:#FCFAF7; border:1.5px dashed var(--vb-border); border-radius:14px; padding:1.75rem; text-align:center; color:var(--vb-text-muted); font-weight:700;">
-        No services found in this category.
-      </div>
-      {% endif %}
-    </div>
-  </section>
-
 </div>
 </section>
-
-<script>
-function vbFilterShowcaseByCategory(cat) {
-  var target = cat || '';
-  document.querySelectorAll('#vb-showcase-category-pills [data-cat]').forEach(function(btn) {
-    btn.classList.toggle('is-selected', (btn.getAttribute('data-cat') || '') === target);
-  });
-  var visibleCount = 0;
-  document.querySelectorAll('#vb-services-showcase-grid .vb-showcase-card').forEach(function(card) {
-    var matches = !target || (card.getAttribute('data-category') || '') === target;
-    card.style.display = matches ? 'flex' : 'none';
-    if (matches) visibleCount++;
-  });
-  var countEl = document.getElementById('vb-services-count-label');
-  if (countEl) {
-    countEl.innerHTML = 'Showing ' + visibleCount + ' service' + (visibleCount !== 1 ? 's' : '') + ' &amp; experience' + (visibleCount !== 1 ? 's' : '') +
-      (target ? ' in <strong>' + target + '</strong>' : '');
-  }
-  var emptyFilterEl = document.getElementById('vb-services-filter-empty');
-  if (emptyFilterEl) {
-    emptyFilterEl.style.display = visibleCount === 0 ? 'block' : 'none';
-  }
-}
-
-function vbQuickSelectService(svcId) {
-  var selectBookingsEl = document.getElementById('vb-select-bookings') || document.getElementById('new-booking');
-  var choiceCard = document.querySelector('.vb-booking-choice-item[data-service-id="' + svcId + '"]');
-  if (choiceCard && choiceCard.getAttribute('data-bundle-excluded') === '1') {
-    if (selectBookingsEl) selectBookingsEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    if (typeof vbShowCapacityNotice === 'function') {
-      vbShowCapacityNotice('This service is already included in your selected Booking Bundle.');
-    }
-    return;
-  }
-  if (typeof vbFilterExpByCategory === 'function') {
-    vbFilterExpByCategory('');
-  }
-  if (typeof vbSelectExpById === 'function') {
-    vbSelectExpById(svcId);
-  }
-  if (selectBookingsEl) {
-    selectBookingsEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-}
-</script>
 {% endblock %}
 
 {% block extra_js %}
@@ -2362,7 +2638,6 @@ function vbQuickSelectService(svcId) {
   var bundleSelect = document.getElementById('new_bundle_id');
   var bundleGuestsInput = document.getElementById('new_bundle_guests');
   var promotionSelect = document.getElementById('new_promotion');
-  var addOnSelect = document.getElementById('new_add_on_ids');
   var loyaltyInput = document.getElementById('new_loyalty_points');
   var guestsInput = document.getElementById('new_guests');
   var hiddenDate = document.getElementById('new_date');
@@ -2416,7 +2691,23 @@ function vbQuickSelectService(svcId) {
         }
       }
     });
-    var totalGuests = bundleGuestSum + bookingGuestSum;
+    var serviceItems = [];
+    var serviceGuestSum = 0;
+    var maxServiceQty = 0;
+    document.querySelectorAll('.vb-service-qty-input').forEach(function(inp) {
+      if (inp.disabled) return;
+      var qty = parseInt(inp.value || '0', 10) || 0;
+      if (qty > 0) {
+        var sid = String(inp.getAttribute('data-service-id') || '');
+        if (sid) {
+          serviceItems.push({ serviceId: sid, guests: qty });
+          serviceGuestSum += qty;
+          if (qty > maxServiceQty) maxServiceQty = qty;
+        }
+      }
+    });
+    var baseGuests = bundleGuestSum + bookingGuestSum;
+    var totalGuests = baseGuests > 0 ? Math.max(baseGuests, maxServiceQty) : serviceGuestSum;
     return {
       bundles: bundles,
       hasBundle: bundles.length > 0,
@@ -2424,7 +2715,9 @@ function vbQuickSelectService(svcId) {
       bundleGuests: bundleGuestSum,
       items: items,
       hasBookingItems: items.length > 0,
-      hasSelection: !!(bundles.length > 0 || items.length > 0) && totalGuests > 0,
+      serviceItems: serviceItems,
+      hasServiceItems: serviceItems.length > 0,
+      hasSelection: !!(bundles.length > 0 || items.length > 0 || serviceItems.length > 0) && totalGuests > 0,
       totalGuests: totalGuests
     };
   }
@@ -2452,9 +2745,9 @@ function vbQuickSelectService(svcId) {
     // Dynamic helper message
     if (selectionSummary) {
       if (!hasSelection && !hasDate) {
-        selectionSummary.innerHTML = '<span><i class="fa-solid fa-paw" style="color:var(--vb-forest);margin-right:6px;"></i>Select a Booking Bundle or enter Guest Quantity for a Booking above.</span>';
+        selectionSummary.innerHTML = '<span><i class="fa-solid fa-paw" style="color:var(--vb-forest);margin-right:6px;"></i>Select a Booking Bundle, Booking, or Service above.</span>';
       } else if (!hasSelection && hasDate) {
-        selectionSummary.innerHTML = '<span style="color:var(--vb-terracotta);font-weight:700;"><i class="fa-solid fa-arrow-up" style="margin-right:6px;"></i>Date selected. Please select a Booking Bundle or Booking above.</span>';
+        selectionSummary.innerHTML = '<span style="color:var(--vb-terracotta);font-weight:700;"><i class="fa-solid fa-arrow-up" style="margin-right:6px;"></i>Date selected. Please select a Booking Bundle, Booking, or Service above.</span>';
       } else if (hasSelection && !hasDate) {
         selectionSummary.innerHTML = '<span><i class="fa-solid fa-calendar-days" style="color:var(--vb-forest);margin-right:6px;"></i>Pick an open date on the calendar below.</span>';
       } else if (hasSelection && hasDate && !hasTime) {
@@ -2476,7 +2769,9 @@ function vbQuickSelectService(svcId) {
     if (!priceSummaryEl || !breakdownEl || !totalEl) return;
 
     var snap = getSelectionSnapshot();
-    var svcId = (serviceSelect && serviceSelect.value) || (snap.items[0] && snap.items[0].serviceId) || '';
+    var svcId = (serviceSelect && serviceSelect.value) ||
+                (snap.items[0] && snap.items[0].serviceId) ||
+                (snap.serviceItems[0] && snap.serviceItems[0].serviceId) || '';
     if (!snap.hasSelection) {
       priceSummaryEl.style.display = 'none';
       return;
@@ -2501,6 +2796,9 @@ function vbQuickSelectService(svcId) {
     snap.items.forEach(function(item) {
       params.set('booking_qty_' + item.serviceId, String(item.guests));
     });
+    snap.serviceItems.forEach(function(item) {
+      params.set('service_qty_' + item.serviceId, String(item.guests));
+    });
 
     var pwdEnabledEl = document.getElementById('vb_pwd_enabled');
     var pwdCountEl = document.getElementById('vb_pwd_count');
@@ -2522,16 +2820,6 @@ function vbQuickSelectService(svcId) {
         params.append('kid_age', ageInput ? ageInput.value : '');
         params.append('kid_height', hInput ? hInput.value : '');
         params.append('kid_height_unit', uInput ? uInput.value : 'ft');
-      });
-    }
-    var addOnChecks = document.querySelectorAll('.vb-addon-check:checked');
-    if (addOnChecks.length > 0) {
-      addOnChecks.forEach(function(chk) {
-        params.append('add_on_ids', chk.value);
-      });
-    } else if (addOnSelect) {
-      Array.prototype.forEach.call(addOnSelect.selectedOptions, function(option) {
-        params.append('add_on_ids', option.value);
       });
     }
     fetch('/visitor/api/booking-quote?' + params.toString())
@@ -2578,7 +2866,9 @@ function vbQuickSelectService(svcId) {
 
         breakdownEl.innerHTML = lineSummary + discountBadge;
 
-        if (quote.discount && Number(quote.discount) > 0) {
+        var hasActualDiscount = quote.discount && Number(quote.discount) > 0;
+        var hasHigherSubtotal = Number(quote.subtotal || 0) > Number(quote.total || 0) + 0.005;
+        if (hasActualDiscount && hasHigherSubtotal) {
           totalEl.innerHTML = '<span style="font-size:0.95rem;color:#8E9991;text-decoration:line-through;margin-right:8px;font-weight:600;">₱' + Number(quote.subtotal).toLocaleString('en-PH', {minimumFractionDigits: 2}) + '</span><span>' + Number(quote.total).toLocaleString('en-PH', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + '</span>';
         } else {
           totalEl.textContent = Number(quote.total).toLocaleString('en-PH', {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -2925,34 +3215,9 @@ function vbQuickSelectService(svcId) {
     }
   }
 
-  function syncAddOnsVisibility() {
-    var snap = getSelectionSnapshot();
-    var chosenIds = snap.items.map(function(i) { return String(i.serviceId); });
-    var bundleExcludedIds = [];
-    (snap.bundles || []).forEach(function(bItem) {
-      (bItem.excludedIds || []).forEach(function(exId) {
-        if (bundleExcludedIds.indexOf(exId) === -1) bundleExcludedIds.push(exId);
-      });
-    });
-    document.querySelectorAll('.vb-addon-item').forEach(function(item) {
-      var sid = String(item.getAttribute('data-service-id') || '');
-      var isBooked = chosenIds.indexOf(sid) !== -1 || bundleExcludedIds.indexOf(sid) !== -1;
-      item.style.display = isBooked ? 'none' : 'flex';
-      if (isBooked) {
-        var chk = item.querySelector('.vb-addon-check');
-        if (chk) {
-          chk.checked = false;
-          item.style.background = '#f8fafc';
-          item.style.borderColor = '#e2e8f0';
-        }
-      }
-    });
-  }
-
   // Event Listeners
   if (serviceSelect) {
     serviceSelect.addEventListener('change', function() {
-      syncAddOnsVisibility();
       syncServiceDropdown();
       selectedServiceId = this.value;
       selectedTime = '';
@@ -2963,25 +3228,6 @@ function vbQuickSelectService(svcId) {
       updateFormState();
     });
   }
-
-  // Interactive multiple Add-ons selection
-  (function initAddOnChecks() {
-    var addonItems = document.querySelectorAll('.vb-addon-item');
-    addonItems.forEach(function(item) {
-      var chk = item.querySelector('.vb-addon-check');
-      if (!chk) return;
-      chk.addEventListener('change', function() {
-        if (chk.checked) {
-          item.style.background = '#ecfdf5';
-          item.style.borderColor = '#10b981';
-        } else {
-          item.style.background = '#f8fafc';
-          item.style.borderColor = '#e2e8f0';
-        }
-        updateFormState();
-      });
-    });
-  })();
 
   if (guestsInput) {
     guestsInput.addEventListener('change', validateGuests);
@@ -3155,20 +3401,31 @@ function vbQuickSelectService(svcId) {
     var urlParams = new URLSearchParams(window.location.search);
 
     // 1. Process Experiences / Services parameter (?service_id=12 or ?service=Elephant)
+    var urlTab = (urlParams.get('tab') || '').toLowerCase();
     var urlServiceId = urlParams.get('service_id') || urlParams.get('service');
     if (urlServiceId && serviceSelect) {
       for (var i = 0; i < serviceSelect.options.length; i++) {
         var opt = serviceSelect.options[i];
         if (opt.value === String(urlServiceId) ||
             opt.text.toLowerCase().indexOf(String(urlServiceId).toLowerCase()) !== -1) {
-          var targetQtyInput = document.querySelector('.vb-booking-qty-input[data-service-id="' + opt.value + '"]');
-          if (targetQtyInput && (parseInt(targetQtyInput.value || '0', 10) || 0) === 0) {
-            targetQtyInput.value = '1';
+          var targetBookingInp = document.querySelector('.vb-booking-qty-input[data-service-id="' + opt.value + '"]');
+          var targetServiceInp = document.querySelector('.vb-service-qty-input[data-service-id="' + opt.value + '"]');
+          if (urlTab === 'services' && targetServiceInp) {
+            if ((parseInt(targetServiceInp.value || '0', 10) || 0) === 0) targetServiceInp.value = '1';
+            if (typeof vbSwitchSelectTab === 'function') vbSwitchSelectTab('services');
+          } else if (targetBookingInp) {
+            if ((parseInt(targetBookingInp.value || '0', 10) || 0) === 0) targetBookingInp.value = '1';
+            if (typeof vbSwitchSelectTab === 'function') vbSwitchSelectTab('bookings');
+          } else if (targetServiceInp) {
+            if ((parseInt(targetServiceInp.value || '0', 10) || 0) === 0) targetServiceInp.value = '1';
+            if (typeof vbSwitchSelectTab === 'function') vbSwitchSelectTab('services');
           }
           selectedServiceId = opt.value;
           break;
         }
       }
+    } else if (urlTab && typeof vbSwitchSelectTab === 'function') {
+      vbSwitchSelectTab(urlTab);
     }
 
     // 2. Process Events & Shows parameter (?event=... or ?event_id=... or ?event_time=...)
@@ -3242,7 +3499,8 @@ function vbQuickSelectService(svcId) {
       }
       if (matchedSvcIndex !== -1) {
         var evSvcId = serviceSelect.options[matchedSvcIndex].value;
-        var evQtyInp = document.querySelector('.vb-booking-qty-input[data-service-id="' + evSvcId + '"]');
+        var evQtyInp = document.querySelector('.vb-booking-qty-input[data-service-id="' + evSvcId + '"]') ||
+                       document.querySelector('.vb-service-qty-input[data-service-id="' + evSvcId + '"]');
         if (evQtyInp && (parseInt(evQtyInp.value || '0', 10) || 0) === 0) {
           evQtyInp.value = '1';
         }
@@ -3433,9 +3691,9 @@ function vbQuickSelectService(svcId) {
 
   window._vbBooking = {
     fetchAvailability: fetchAvailability,
+    getSelectionSnapshot: getSelectionSnapshot,
     updateFormState: updateFormState,
     syncServiceDropdown: syncServiceDropdown,
-    syncAddOnsVisibility: syncAddOnsVisibility,
     syncGuestLimits: function(skipPriceRefresh) {
       if (window._vbEligibilitySync) window._vbEligibilitySync(skipPriceRefresh);
     },

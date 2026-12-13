@@ -265,6 +265,55 @@ class PricingServiceTestCase(unittest.TestCase):
                 booking_items=[(kids, 1)],
             )
 
+    def test_structured_service_items_exclusion_duplicate_and_discounted_subtotal(self):
+        adult = SimpleNamespace(id=10, zoo_id=7, name="Adult Pass", price=345, max_guest_capacity=50)
+        feeding = SimpleNamespace(id=12, zoo_id=7, name="Animal Feeding", price=250, max_guest_capacity=15)
+        bundle = SimpleNamespace(
+            id=20, zoo_id=7, service_id=None, name="Discounted Adult Pack", price=1000,
+            discount_type="percent", discount_value=10, min_guests=1, max_guests=6,
+            valid_from=None, valid_until=None, is_active=True,
+            get_service_id_list=lambda: [10],
+            included_service_choice_ids=lambda svcs: {10},
+        )
+
+        # Services-only pricing
+        res_svc_only = calculate_booking_price(service=feeding, guests=3, service_items=[(feeding, 3)])
+        self.assertEqual(res_svc_only.total_guests, 3)
+        self.assertEqual(res_svc_only.total, 750.0)
+        self.assertEqual(len(res_svc_only.service_items_info), 1)
+        self.assertEqual(res_svc_only.service_items_info[0]["participating_guests"], 3)
+        self.assertEqual(res_svc_only.as_dict()["service_items"][0]["participating_guests"], 3)
+
+        # Discounted bundle (1000 - 10% = 900) + 2 * Animal Feeding (500) => subtotal 1500, discount 100, total 1400
+        res_combo = calculate_booking_price(
+            service=feeding,
+            guests=3,
+            bundle_items=[(bundle, 3)],
+            service_items=[(feeding, 2)],
+        )
+        self.assertEqual(res_combo.total_guests, 3)
+        self.assertEqual(res_combo.subtotal, 1500.0)
+        self.assertEqual(res_combo.discount, 100.0)
+        self.assertEqual(res_combo.total, 1400.0)
+
+        # Bundle-excluded service selected in service_items must raise PricingError
+        with self.assertRaises(PricingError):
+            calculate_booking_price(
+                service=adult,
+                guests=3,
+                bundle_items=[(bundle, 3)],
+                service_items=[(adult, 1)],
+            )
+
+        # Same service selected in both booking_items and service_items must raise PricingError
+        with self.assertRaises(PricingError):
+            calculate_booking_price(
+                service=feeding,
+                guests=2,
+                booking_items=[(feeding, 1)],
+                service_items=[(feeding, 1)],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

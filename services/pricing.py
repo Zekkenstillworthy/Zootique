@@ -55,6 +55,7 @@ class PriceBreakdown:
     bundle_guests: int | None = None
     bundle_items_info: list[dict] | None = None
     booking_items_info: list[dict] | None = None
+    service_items_info: list[dict] | None = None
 
     def as_dict(self) -> dict:
         data = {
@@ -79,6 +80,8 @@ class PriceBreakdown:
             data["bundle_items"] = list(self.bundle_items_info)
         if self.booking_items_info is not None:
             data["booking_items"] = list(self.booking_items_info)
+        if self.service_items_info is not None:
+            data["service_items"] = list(self.service_items_info)
         return data
 
 
@@ -237,6 +240,7 @@ def calculate_booking_price(
     bundle_guests: int | None = None,
     bundle_items: list[tuple[BookingBundle, int]] | None = None,
     booking_items: list[tuple[Service, int]] | None = None,
+    service_items: list[tuple[Service, int]] | None = None,
     promotion: Promotion | None = None,
     add_ons: list[Service] | None = None,
     loyalty_points: int = 0,
@@ -253,12 +257,18 @@ def calculate_booking_price(
         raise PricingError("PWD/Senior discount rate must be between 0% and 100%.")
     normalized_kids = list(kid_profiles or [])
 
-    structured_mode = booking_items is not None or bundle_items is not None or bundle_guests is not None
+    structured_mode = (
+        booking_items is not None
+        or service_items is not None
+        or bundle_items is not None
+        or bundle_guests is not None
+    )
     lines: list[PriceLine] = []
     discount = Decimal("0")
     selected_service_ids: set[int] = set()
     bundle_items_meta: list[dict] | None = None
     booking_items_meta: list[dict] | None = None
+    service_items_meta: list[dict] | None = None
     effective_bundle_guests: int | None = None
 
     if not structured_mode:
@@ -323,6 +333,11 @@ def calculate_booking_price(
             for svc, qty in (booking_items or [])
             if svc is not None and int(qty or 0) > 0
         ]
+        active_services = [
+            (svc, int(qty))
+            for svc, qty in (service_items or [])
+            if svc is not None and int(qty or 0) > 0
+        ]
         if bundle_items is not None:
             active_bundles = [
                 (b, int(qty))
@@ -337,19 +352,24 @@ def calculate_booking_price(
         else:
             active_bundles = []
 
-        if not active_bundles and not active_items:
-            raise PricingError("Select a booking bundle or at least one booking.")
+        if not active_bundles and not active_items and not active_services:
+            raise PricingError("Select a booking bundle, booking, or at least one service.")
 
         reference_zoo_id = (
             active_bundles[0][0].zoo_id
             if active_bundles
-            else (active_items[0][0].zoo_id if active_items else getattr(service, "zoo_id", None))
+            else (
+                active_items[0][0].zoo_id
+                if active_items
+                else (active_services[0][0].zoo_id if active_services else getattr(service, "zoo_id", None))
+            )
         )
 
         today = visit_date or date.today()
         excluded_by_bundle: dict[int, str] = {}
         bundle_items_meta = []
         effective_bundle_guests = 0
+        combined_choice_services = [s for s, _ in active_items] + [s for s, _ in active_services]
 
         for b, b_qty in active_bundles:
             if not b.is_active or (reference_zoo_id and b.zoo_id != reference_zoo_id):
@@ -365,9 +385,9 @@ def calculate_booking_price(
             if b.valid_until and today > b.valid_until:
                 raise PricingError(f"'{b.name}' has expired.")
 
-            if active_items:
+            if combined_choice_services:
                 if callable(getattr(b, "included_service_choice_ids", None)):
-                    b_excluded = b.included_service_choice_ids([s for s, _ in active_items])
+                    b_excluded = b.included_service_choice_ids(combined_choice_services)
                 elif callable(getattr(b, "get_service_id_list", None)):
                     b_excluded = set(b.get_service_id_list())
                 else:
@@ -408,6 +428,13 @@ def calculate_booking_price(
                         f"'{svc.name}' is already included in '{excluded_by_bundle[svc.id]}' and excluded from Booking Choices."
                     )
 
+        if active_services and excluded_by_bundle:
+            for svc, _ in active_services:
+                if svc.id in excluded_by_bundle:
+                    raise PricingError(
+                        f"'{svc.name}' is already included in '{excluded_by_bundle[svc.id]}' and excluded from Select Services."
+                    )
+
         booking_items_meta = []
         for svc, qty in active_items:
             if svc.price is None or float(svc.price) < 0:
@@ -439,7 +466,46 @@ def calculate_booking_price(
                 }
             )
 
-        total_guests = effective_bundle_guests + sum(qty for _, qty in active_items)
+        service_items_meta = []
+        for svc, qty in active_services:
+            if svc.id in selected_service_ids:
+                raise PricingError(f"'{svc.name}' is already selected in Bookings.")
+            if svc.price is None or float(svc.price) < 0:
+                raise PricingError(f"Price for '{svc.name}' is invalid.")
+            if reference_zoo_id and svc.zoo_id != reference_zoo_id:
+                raise PricingError("All selected services must belong to the same park.")
+            max_cap = max(int(getattr(svc, "max_guest_capacity", None) or 50), 1)
+            if qty < 1 or qty > max_cap:
+                raise PricingError(
+                    f"Participating guests for '{svc.name}' must be between 1 and {max_cap}."
+                )
+            selected_service_ids.add(svc.id)
+            unit_p = Decimal(str(svc.price))
+            line_tot = unit_p * Decimal(str(qty))
+            lines.append(
+                PriceLine(
+                    svc.name,
+                    qty,
+                    _money(unit_p),
+                    0.0,
+                    _money(line_tot),
+                )
+            )
+            service_items_meta.append(
+                {
+                    "service_id": int(svc.id),
+                    "name": svc.name,
+                    "participating_guests": int(qty),
+                    "unit_price": _money(unit_p),
+                    "total": _money(line_tot),
+                }
+            )
+
+        base_guests = effective_bundle_guests + sum(qty for _, qty in active_items)
+        if base_guests > 0:
+            total_guests = max(base_guests, max((qty for _, qty in active_services), default=0))
+        else:
+            total_guests = sum(qty for _, qty in active_services)
         if total_guests < 1:
             raise PricingError("Total guests must be at least one.")
         if pwd_senior_count + len(normalized_kids) > total_guests:
@@ -533,7 +599,9 @@ def calculate_booking_price(
     total = subtotal - loyalty_discount
     if total < 0:
         raise PricingError("Final price cannot be negative.")
-    pre_promotion_subtotal = sum(Decimal(str(line.total)) for line in lines)
+    pre_promotion_subtotal = sum(
+        Decimal(str(line.unit_price)) * Decimal(str(line.quantity)) for line in lines
+    )
     return PriceBreakdown(
         tuple(lines),
         _money(pre_promotion_subtotal),
@@ -547,7 +615,8 @@ def calculate_booking_price(
         total_guests=(total_guests if structured_mode else None),
         bundle_guests=(effective_bundle_guests if structured_mode and effective_bundle_guests else None),
         bundle_items_info=(bundle_items_meta if structured_mode and bundle_items_meta else None),
-        booking_items_info=booking_items_meta,
+        booking_items_info=(booking_items_meta if structured_mode else None),
+        service_items_info=(service_items_meta if structured_mode and service_items_meta else None),
     )
 
 

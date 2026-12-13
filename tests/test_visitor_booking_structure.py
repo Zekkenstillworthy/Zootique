@@ -205,8 +205,12 @@ class VisitorBookingStructureTestCase(unittest.TestCase):
         self.assertIsNotNone(nav_match)
         self.assertNotIn("/visitor/services", nav_match.group(0))
 
-        # Select Bookings structure present
+        # Select Bookings 3-tab structure (Booking Bundle, Bookings, Services) & Add-ons/Showcase removal
         self.assertIn("Select Bookings", html)
+        self.assertIn('id="vb-select-tabs"', html)
+        self.assertIn('id="vb-tab-btn-bundle"', html)
+        self.assertIn('id="vb-tab-btn-bookings"', html)
+        self.assertIn('id="vb-tab-btn-services"', html)
         self.assertIn("Booking Bundle", html)
         self.assertIn("Multi-select", html)
         self.assertIn("vb-bundle-check-native", html)
@@ -220,17 +224,28 @@ class VisitorBookingStructureTestCase(unittest.TestCase):
         self.assertIn(f'name="booking_qty_{self.kids_svc_id}"', html)
         self.assertIn("Guest Qty:", html)
         self.assertIn("Full park entrance", html)
+        self.assertIn("Select Services", html)
+        self.assertIn('id="vb-service-category-pills"', html)
+        self.assertIn("Participating Guests:", html)
+        self.assertIn(f'name="service_qty_{self.safari_svc_id}"', html)
+        self.assertIn("VIP Safari Experience", html)
         self.assertIn("Total of Guests", html)
         self.assertIn(f'data-excluded-service-ids="[{self.adult_svc_id}]"', html)
 
-        # Experiences & Services showcase rendered inside /visitor/bookings page
-        self.assertIn('href="#vb-services-showcase"', html)
-        self.assertIn('id="vb-services-showcase"', html)
-        self.assertIn("Experiences &amp; Services", html)
-        self.assertIn("Night Wildlife Trail", html)
-        self.assertIn("Nocturnal habitat briefing", html)
-        self.assertIn("Coming Soon", html)
+        # Add-ons UI and bottom showcase removed cleanly
+        self.assertNotIn('id="vb-addons-box"', html)
+        self.assertNotIn('name="add_on_ids"', html)
+        self.assertNotIn('href="#vb-services-showcase"', html)
+        self.assertNotIn('id="vb-services-showcase"', html)
+        self.assertNotIn("Night Wildlife Trail", html)
         self.assertNotIn(f'name="booking_qty_{self.soon_svc_id}"', html)
+        self.assertNotIn(f'name="service_qty_{self.soon_svc_id}"', html)
+
+        # ?tab=services activates the Services tab panel
+        res_srv_tab = self.client.get("/visitor/bookings?tab=services")
+        self.assertEqual(res_srv_tab.status_code, 200)
+        html_srv_tab = res_srv_tab.get_data(as_text=True)
+        self.assertRegex(html_srv_tab, r'id="vb-tab-btn-services"[^>]*class="vb-tab-btn is-active"')
 
     def test_booking_quote_with_bundle_and_non_excluded_booking_and_exclusion_enforcement(self):
         self._login_visitor()
@@ -398,6 +413,91 @@ class VisitorBookingStructureTestCase(unittest.TestCase):
             self.assertEqual(mbk.pricing_breakdown["bundle_guests"], 5)
             self.assertEqual(len(mbk.pricing_breakdown["bundle_items"]), 2)
             self.assertEqual(len(mbk.pricing_breakdown["booking_items"]), 1)
+
+    def test_service_items_quote_exclusion_and_post(self):
+        self._login_visitor()
+        visit_day = date.today() + timedelta(days=5)
+        if visit_day.weekday() == 0:
+            visit_day += timedelta(days=1)
+
+        # Services-only quote: VIP Safari (2 participating guests @ 650 = 1300)
+        res_svc_only = self.client.get(
+            "/visitor/api/booking-quote",
+            query_string={
+                f"service_qty_{self.safari_svc_id}": "2",
+                "date": visit_day.isoformat(),
+            },
+        )
+        self.assertEqual(res_svc_only.status_code, 200)
+        qs = res_svc_only.get_json()["quote"]
+        self.assertEqual(qs["total_guests"], 2)
+        self.assertEqual(qs["total"], 1300.0)
+        self.assertEqual(len(qs["service_items"]), 1)
+        self.assertEqual(qs["service_items"][0]["participating_guests"], 2)
+
+        # Bundle (3 guests @ 900) + Service (2 participating guests @ 650) = max(3,2)=3 guests, 2200.00
+        res_combo = self.client.get(
+            "/visitor/api/booking-quote",
+            query_string={
+                f"bundle_qty_{self.adult_bundle_id}": "3",
+                f"service_qty_{self.safari_svc_id}": "2",
+                "date": visit_day.isoformat(),
+            },
+        )
+        self.assertEqual(res_combo.status_code, 200)
+        qc = res_combo.get_json()["quote"]
+        self.assertEqual(qc["total_guests"], 3)
+        self.assertEqual(qc["total"], 2200.0)
+        self.assertEqual(qc["subtotal"], 2200.0)
+
+        # Bundle-excluded Adult Pass in service_qty_ must fail with 422
+        res_excl = self.client.get(
+            "/visitor/api/booking-quote",
+            query_string={
+                f"bundle_qty_{self.adult_bundle_id}": "3",
+                f"service_qty_{self.adult_svc_id}": "1",
+                "date": visit_day.isoformat(),
+            },
+        )
+        self.assertEqual(res_excl.status_code, 422)
+        self.assertFalse(res_excl.get_json()["success"])
+
+        # Duplicate service in booking_qty_ and service_qty_ must fail with 422
+        res_dup = self.client.get(
+            "/visitor/api/booking-quote",
+            query_string={
+                f"booking_qty_{self.safari_svc_id}": "1",
+                f"service_qty_{self.safari_svc_id}": "1",
+                "date": visit_day.isoformat(),
+            },
+        )
+        self.assertEqual(res_dup.status_code, 422)
+        self.assertFalse(res_dup.get_json()["success"])
+
+        # POST with Bundle + Services creates booking cleanly
+        res_post = self.client.post(
+            "/visitor/bookings",
+            data={
+                "csrf_token": "test-csrf-token",
+                f"bundle_qty_{self.adult_bundle_id}": "3",
+                f"service_qty_{self.safari_svc_id}": "2",
+                "date": visit_day.isoformat(),
+                "time": "10:00 AM",
+                "guests": "3",
+                "payment_method": "gcash",
+            },
+            follow_redirects=False,
+        )
+        self.assertIn(res_post.status_code, (302, 303))
+        self.assertIn("/visitor/checkout?booking_id=", res_post.headers.get("Location", ""))
+        with self.app.app_context():
+            bk = Booking.query.filter_by(zoo_id=self.zoo_id).order_by(Booking.created_at.desc()).first()
+            self.assertIsNotNone(bk)
+            self.created_booking_ids.append(bk.id)
+            self.assertEqual(bk.amount, 2200.0)
+            self.assertEqual(bk.guests, 3)
+            self.assertEqual(len(bk.pricing_breakdown["service_items"]), 1)
+            self.assertEqual(bk.pricing_breakdown["service_items"][0]["participating_guests"], 2)
 
 
 if __name__ == "__main__":
