@@ -223,6 +223,48 @@ class PricingServiceTestCase(unittest.TestCase):
         with self.assertRaises(PricingError):
             calculate_booking_price(guests=9, bundle=bundle, bundle_guests=9, booking_items=[])
 
+    def test_structured_multiple_bundles_and_union_exclusion(self):
+        adult = SimpleNamespace(id=10, zoo_id=7, name="Adult Pass", price=345, max_guest_capacity=50)
+        kids = SimpleNamespace(id=11, zoo_id=7, name="Kids Pass", price=295, max_guest_capacity=30)
+        safari = SimpleNamespace(id=12, zoo_id=7, name="VIP Safari", price=650, max_guest_capacity=20)
+        adult_bundle = SimpleNamespace(
+            id=20, zoo_id=7, service_id=None, name="Adult Pack", price=900,
+            discount_type="none", discount_value=0, min_guests=1, max_guests=6,
+            valid_from=None, valid_until=None, is_active=True,
+            get_service_id_list=lambda: [10],
+            included_service_choice_ids=lambda svcs: {10},
+        )
+        kids_bundle = SimpleNamespace(
+            id=21, zoo_id=7, service_id=None, name="Kids Pack", price=645,
+            discount_type="none", discount_value=0, min_guests=1, max_guests=10,
+            valid_from=None, valid_until=None, is_active=True,
+            get_service_id_list=lambda: [11],
+            included_service_choice_ids=lambda svcs: {11},
+        )
+
+        result = calculate_booking_price(
+            service=safari,
+            guests=6,
+            bundle_items=[(adult_bundle, 2), (kids_bundle, 3)],
+            booking_items=[(safari, 1)],
+        )
+        self.assertEqual(result.total_guests, 6)
+        self.assertEqual(result.bundle_guests, 5)
+        self.assertEqual(result.total, 2195.0)
+        self.assertEqual(len(result.lines), 3)
+        breakdown = result.as_dict()
+        self.assertEqual(len(breakdown["bundle_items"]), 2)
+        self.assertEqual(breakdown["bundle_items"][0]["bundle_id"], 20)
+        self.assertEqual(breakdown["bundle_items"][1]["bundle_id"], 21)
+
+        with self.assertRaises(PricingError):
+            calculate_booking_price(
+                service=kids,
+                guests=6,
+                bundle_items=[(adult_bundle, 2), (kids_bundle, 3)],
+                booking_items=[(kids, 1)],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

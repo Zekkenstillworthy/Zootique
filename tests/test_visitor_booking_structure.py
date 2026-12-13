@@ -117,10 +117,27 @@ class VisitorBookingStructureTestCase(unittest.TestCase):
                 discount_value=0,
                 is_active=True,
             )
-            db.session.add(adult_bundle)
+            kids_bundle = BookingBundle(
+                zoo_id=self.zoo_id,
+                service_id=self.kids_svc_id,
+                service_ids=json.dumps({
+                    "bookings": ["Kids Pass Booking"],
+                    "services": [self.kids_svc_id],
+                }),
+                name=f"Kids Animal Experience Pack {secrets.token_hex(2)}",
+                description="Mini reptile encounter\nBird pictorial",
+                min_guests=1,
+                max_guests=10,
+                price=645.0,
+                discount_type="none",
+                discount_value=0,
+                is_active=True,
+            )
+            db.session.add_all([adult_bundle, kids_bundle])
             db.session.commit()
             self.adult_bundle_id = adult_bundle.id
-            self.created_bundle_ids.append(adult_bundle.id)
+            self.kids_bundle_id = kids_bundle.id
+            self.created_bundle_ids = [adult_bundle.id, kids_bundle.id]
 
             self.visitor_id = self._create_temp_user("visitor")
 
@@ -191,6 +208,10 @@ class VisitorBookingStructureTestCase(unittest.TestCase):
         # Select Bookings structure present
         self.assertIn("Select Bookings", html)
         self.assertIn("Booking Bundle", html)
+        self.assertIn("Multi-select", html)
+        self.assertIn("vb-bundle-check-native", html)
+        self.assertIn(f'name="bundle_qty_{self.adult_bundle_id}"', html)
+        self.assertIn(f'name="bundle_qty_{self.kids_bundle_id}"', html)
         self.assertIn("Min 2 – Max 6 guests", html)
         self.assertIn("Inclusions", html)
         self.assertIn("Guided habitat tour", html)
@@ -262,6 +283,37 @@ class VisitorBookingStructureTestCase(unittest.TestCase):
         self.assertEqual(res_excluded.status_code, 422)
         self.assertFalse(res_excluded.get_json()["success"])
 
+        # Multiple bundles selected simultaneously: Adult Bundle (2) + Kids Bundle (3) + VIP Safari (1) = 6 guests
+        # Total = 900 + 645 + 650 = 2195.00
+        res_multi = self.client.get(
+            "/visitor/api/booking-quote",
+            query_string={
+                f"bundle_qty_{self.adult_bundle_id}": "2",
+                f"bundle_qty_{self.kids_bundle_id}": "3",
+                f"booking_qty_{self.safari_svc_id}": "1",
+                "date": visit_day,
+            },
+        )
+        self.assertEqual(res_multi.status_code, 200)
+        qm = res_multi.get_json()["quote"]
+        self.assertEqual(qm["total_guests"], 6)
+        self.assertEqual(qm["bundle_guests"], 5)
+        self.assertEqual(qm["total"], 2195.0)
+        self.assertEqual(len(qm["bundle_items"]), 2)
+
+        # Union exclusion check: selecting Kids Pass alongside Kids Bundle must return 422
+        res_multi_excl = self.client.get(
+            "/visitor/api/booking-quote",
+            query_string={
+                f"bundle_qty_{self.adult_bundle_id}": "2",
+                f"bundle_qty_{self.kids_bundle_id}": "3",
+                f"booking_qty_{self.kids_svc_id}": "1",
+                "date": visit_day,
+            },
+        )
+        self.assertEqual(res_multi_excl.status_code, 422)
+        self.assertFalse(res_multi_excl.get_json()["success"])
+
     def test_post_structured_booking_creates_booking_and_rejects_excluded_choice(self):
         self._login_visitor()
         visit_day = date.today() + timedelta(days=3)
@@ -317,6 +369,35 @@ class VisitorBookingStructureTestCase(unittest.TestCase):
             self.assertEqual(bk.pricing_breakdown["total_guests"], 6)
             self.assertEqual(bk.pricing_breakdown["bundle_guests"], 3)
             self.assertEqual(len(bk.pricing_breakdown["booking_items"]), 2)
+
+        # Multi-bundle POST: Adult Bundle (2) + Kids Bundle (3) + VIP Safari (1) = 6 guests -> 2195.00
+        res_multi_post = self.client.post(
+            "/visitor/bookings",
+            data={
+                "csrf_token": "test-csrf-token",
+                f"bundle_qty_{self.adult_bundle_id}": "2",
+                f"bundle_qty_{self.kids_bundle_id}": "3",
+                f"booking_qty_{self.safari_svc_id}": "1",
+                "date": (visit_day + timedelta(days=1)).isoformat(),
+                "time": "10:00 AM",
+                "guests": "6",
+                "payment_method": "gcash",
+            },
+            follow_redirects=False,
+        )
+        self.assertIn(res_multi_post.status_code, (302, 303))
+        self.assertIn("/visitor/checkout?booking_id=", res_multi_post.headers.get("Location", ""))
+        with self.app.app_context():
+            bookings = Booking.query.filter_by(zoo_id=self.zoo_id).order_by(Booking.created_at.desc()).all()
+            self.assertEqual(len(bookings), 2)
+            mbk = bookings[0]
+            self.created_booking_ids.append(mbk.id)
+            self.assertEqual(mbk.guests, 6)
+            self.assertEqual(mbk.amount, 2195.0)
+            self.assertEqual(mbk.pricing_breakdown["total_guests"], 6)
+            self.assertEqual(mbk.pricing_breakdown["bundle_guests"], 5)
+            self.assertEqual(len(mbk.pricing_breakdown["bundle_items"]), 2)
+            self.assertEqual(len(mbk.pricing_breakdown["booking_items"]), 1)
 
 
 if __name__ == "__main__":

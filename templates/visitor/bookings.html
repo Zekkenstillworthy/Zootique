@@ -1429,12 +1429,12 @@
               <div>
                 <div class="vb-exp-section-title">
                   <i class="fa-solid fa-gift" style="color:var(--vb-terracotta);"></i> Booking Bundle
-                  <span style="font-size:0.74rem;font-weight:600;color:var(--vb-text-muted);">(Optional)</span>
+                  <span style="font-size:0.74rem;font-weight:600;color:var(--vb-text-muted);">(Optional · Multi-select)</span>
                 </div>
-                <div class="vb-exp-section-sub">Packaged deals with minimum–maximum guest capacity and inclusions.</div>
+                <div class="vb-exp-section-sub">Packaged deals with minimum–maximum guest capacity and inclusions. You can select one or multiple bundles.</div>
               </div>
               <button type="button" id="vb-clear-bundle-btn" onclick="vbClearBundle()" style="display:none;background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;border-radius:8px;padding:0.35rem 0.75rem;font-size:0.78rem;font-weight:700;cursor:pointer;">
-                <i class="fa-solid fa-xmark" style="margin-right:4px;"></i>Clear Bundle
+                <i class="fa-solid fa-xmark" style="margin-right:4px;"></i>Clear Bundles
               </button>
             </div>
 
@@ -1454,14 +1454,16 @@
                    data-service-ids="{{ svc_ids|tojson }}"
                    data-excluded-service-ids="{{ excluded_ids|tojson }}"
                    data-name="{{ bundle.name }}"
-                   role="button"
+                   role="checkbox"
+                   aria-checked="false"
                    tabindex="0"
                    onclick="vbToggleBundle('{{ bundle.id }}')">
                 <div class="vb-exp-main">
-                  <input type="radio" name="ui_bundle_radio" value="{{ bundle.id }}"
-                         class="vb-bundle-radio-native vb-exp-radio-native"
+                  <input type="checkbox" value="{{ bundle.id }}"
+                         data-bundle-id="{{ bundle.id }}"
+                         class="vb-bundle-check-native vb-exp-radio-native"
                          style="accent-color: var(--vb-forest); width: 18px; height: 18px; margin-top: 3px; cursor: pointer; flex-shrink: 0;"
-                         onclick="event.stopPropagation(); vbToggleBundle('{{ bundle.id }}')">
+                         onclick="event.stopPropagation(); vbToggleBundle('{{ bundle.id }}', this.checked)">
                   <div style="flex:1;min-width:0;">
                     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                       <span class="vb-exp-name">{{ bundle.name }}</span>
@@ -1511,7 +1513,7 @@
                   <div class="vb-qty-box vb-bundle-qty-wrap" style="display:none;" onclick="event.stopPropagation();">
                     <span class="vb-qty-label">Guests ({{ bundle.min_guests or 1 }}–{{ bundle.max_guests or 50 }}):</span>
                     <button type="button" class="vb-qty-btn vb-bundle-qty-minus" aria-label="Decrease bundle guests" onclick="vbStepBundleGuests('{{ bundle.id }}', -1)">−</button>
-                    <input type="number" class="vb-qty-num vb-bundle-guest-input" min="{{ bundle.min_guests or 1 }}" max="{{ bundle.max_guests or 50 }}" value="{{ bundle.min_guests or 1 }}" aria-label="Bundle guest capacity" onchange="vbSetBundleGuests('{{ bundle.id }}', this.value)" oninput="vbSetBundleGuests('{{ bundle.id }}', this.value, true)">
+                    <input type="number" name="bundle_qty_{{ bundle.id }}" data-bundle-id="{{ bundle.id }}" disabled class="vb-qty-num vb-bundle-guest-input" min="{{ bundle.min_guests or 1 }}" max="{{ bundle.max_guests or 50 }}" value="{{ bundle.min_guests or 1 }}" aria-label="Bundle guest capacity for {{ bundle.name }}" onchange="vbSetBundleGuests('{{ bundle.id }}', this.value)" oninput="vbSetBundleGuests('{{ bundle.id }}', this.value, true)">
                     <button type="button" class="vb-qty-btn vb-bundle-qty-plus" aria-label="Increase bundle guests" onclick="vbStepBundleGuests('{{ bundle.id }}', 1)">+</button>
                   </div>
                 </div>
@@ -1676,19 +1678,19 @@
           vbSyncSelectBookings(false);
         }
 
-        function vbToggleBundle(bundleId) {
-          var bInput = document.getElementById('new_bundle_id');
-          if (!bInput) return;
-          var current = String(bInput.value || '');
-          if (current === String(bundleId)) {
-            vbClearBundle();
-            return;
-          }
-          bInput.value = String(bundleId);
+        function vbToggleBundle(bundleId, explicitChecked) {
+          var card = document.querySelector('.vb-bundle-item[data-bundle-id="' + bundleId + '"]');
+          if (!card) return;
+          var chk = card.querySelector('.vb-bundle-check-native');
+          if (!chk) return;
+          chk.checked = (typeof explicitChecked === 'boolean') ? explicitChecked : !chk.checked;
           vbSyncSelectBookings(true);
         }
 
         function vbClearBundle() {
+          document.querySelectorAll('.vb-bundle-check-native').forEach(function(chk) {
+            chk.checked = false;
+          });
           var bInput = document.getElementById('new_bundle_id');
           var bgInput = document.getElementById('new_bundle_guests');
           if (bInput) bInput.value = '';
@@ -1777,8 +1779,11 @@
         }
 
         function vbSelectBundle(bundleId) {
-          var bInput = document.getElementById('new_bundle_id');
-          if (bInput) bInput.value = String(bundleId || '');
+          if (!bundleId) return;
+          var card = document.querySelector('.vb-bundle-item[data-bundle-id="' + bundleId + '"]');
+          if (!card) return;
+          var chk = card.querySelector('.vb-bundle-check-native');
+          if (chk) chk.checked = true;
           vbSyncSelectBookings(true);
         }
 
@@ -1790,47 +1795,59 @@
           var clearBundleBtn = document.getElementById('vb-clear-bundle-btn');
           var exclusionBanner = document.getElementById('vb-bundle-exclusion-notice');
 
-          var activeBundleId = (bInput && bInput.value) ? String(bInput.value) : '';
-          var activeBundleCard = activeBundleId
-            ? document.querySelector('.vb-bundle-item[data-bundle-id="' + activeBundleId + '"]')
-            : null;
-          if (activeBundleId && !activeBundleCard) {
-            activeBundleId = '';
-            if (bInput) bInput.value = '';
-          }
-
-          var excludedIds = activeBundleCard ? vbGetExcludedServiceIds(activeBundleCard) : [];
+          var excludedIds = [];
+          var excludedBundleNames = [];
+          var activeBundles = [];
           var bundleGuests = 0;
-          var bundleName = '';
           var bundleFirstSvcId = '';
 
           document.querySelectorAll('.vb-bundle-item').forEach(function(item) {
-            var isMatch = activeBundleId && String(item.getAttribute('data-bundle-id')) === activeBundleId;
-            item.classList.toggle('is-selected', !!isMatch);
-            var radio = item.querySelector('.vb-bundle-radio-native');
-            if (radio) radio.checked = !!isMatch;
+            var chk = item.querySelector('.vb-bundle-check-native');
+            var isMatch = !!(chk && chk.checked);
+            item.classList.toggle('is-selected', isMatch);
+            item.setAttribute('aria-checked', isMatch ? 'true' : 'false');
             var qtyWrap = item.querySelector('.vb-bundle-qty-wrap');
             if (qtyWrap) qtyWrap.style.display = isMatch ? 'inline-flex' : 'none';
+            var gInput = item.querySelector('.vb-bundle-guest-input');
+            if (gInput) gInput.disabled = !isMatch;
             if (isMatch) {
+              var bid = String(item.getAttribute('data-bundle-id') || '');
+              var bName = item.getAttribute('data-name') || 'Booking Bundle';
               var min = parseInt(item.getAttribute('data-min-guests') || '1', 10);
               var max = parseInt(item.getAttribute('data-max-guests') || '50', 10);
-              var gInput = item.querySelector('.vb-bundle-guest-input');
               var gVal = gInput ? parseInt(gInput.value || String(min), 10) : min;
               if (!Number.isFinite(gVal)) gVal = min;
               gVal = Math.max(min, Math.min(max, gVal));
-              if (gInput) gInput.value = String(gVal);
+              if (gInput && (!gInput.value || parseInt(gInput.value, 10) !== gVal)) {
+                gInput.value = String(gVal);
+              }
               var minusBtn = item.querySelector('.vb-bundle-qty-minus');
               var plusBtn = item.querySelector('.vb-bundle-qty-plus');
               if (minusBtn) minusBtn.disabled = gVal <= min;
               if (plusBtn) plusBtn.disabled = gVal >= max;
-              bundleGuests = gVal;
-              bundleName = item.getAttribute('data-name') || 'Booking Bundle';
-              bundleFirstSvcId = item.getAttribute('data-service-id') || '';
+
+              bundleGuests += gVal;
+              activeBundles.push({ id: bid, name: bName, guests: gVal });
+              if (!bundleFirstSvcId) {
+                bundleFirstSvcId = item.getAttribute('data-service-id') || '';
+              }
+              var itemEx = vbGetExcludedServiceIds(item);
+              if (itemEx.length > 0) {
+                excludedBundleNames.push(bName);
+                itemEx.forEach(function(exId) {
+                  if (excludedIds.indexOf(exId) === -1) excludedIds.push(exId);
+                });
+              }
             }
           });
 
-          if (bgInput) bgInput.value = activeBundleCard ? String(bundleGuests) : '';
-          if (clearBundleBtn) clearBundleBtn.style.display = activeBundleCard ? 'inline-flex' : 'none';
+          if (bInput) bInput.value = activeBundles.length > 0 ? activeBundles[0].id : '';
+          if (bgInput) bgInput.value = activeBundles.length > 0 ? String(bundleGuests) : '';
+          if (clearBundleBtn) {
+            clearBundleBtn.style.display = activeBundles.length > 0 ? 'inline-flex' : 'none';
+            clearBundleBtn.innerHTML = '<i class="fa-solid fa-xmark" style="margin-right:4px;"></i>' +
+              (activeBundles.length > 1 ? 'Clear Bundles' : 'Clear Bundle');
+          }
 
           var excludedNames = [];
           var chosenBookings = [];
@@ -1881,9 +1898,9 @@
           });
 
           if (exclusionBanner) {
-            if (activeBundleCard && excludedNames.length > 0) {
+            if (activeBundles.length > 0 && excludedNames.length > 0) {
               exclusionBanner.style.display = 'flex';
-              exclusionBanner.innerHTML = '<i class="fa-solid fa-circle-info"></i><span>Excluded from Booking Choices because they are already included in <strong>' + bundleName + '</strong>: <strong>' + excludedNames.join(', ') + '</strong></span>';
+              exclusionBanner.innerHTML = '<i class="fa-solid fa-circle-info"></i><span>Excluded from Booking Choices because they are already included in <strong>' + excludedBundleNames.join(', ') + '</strong>: <strong>' + excludedNames.join(', ') + '</strong></span>';
             } else {
               exclusionBanner.style.display = 'none';
               exclusionBanner.innerHTML = '';
@@ -1899,20 +1916,20 @@
           if (totalCountEl) totalCountEl.textContent = String(totalGuests);
 
           var summaryParts = [];
-          if (activeBundleCard) {
-            summaryParts.push(bundleName + ' (' + bundleGuests + ' guest' + (bundleGuests !== 1 ? 's' : '') + ')');
-          }
+          activeBundles.forEach(function(bItem) {
+            summaryParts.push(bItem.name + ' (' + bItem.guests + ' guest' + (bItem.guests !== 1 ? 's' : '') + ')');
+          });
           chosenBookings.forEach(function(item) {
             summaryParts.push(item.guests + '× ' + item.name);
           });
           if (totalDetailEl) {
             totalDetailEl.textContent = summaryParts.length
               ? summaryParts.join(' · ')
-              : 'Select a Booking Bundle or set Guest Quantity for any Booking above.';
+              : 'Select Booking Bundles or set Guest Quantity for any Booking above.';
           }
           if (statusTextEl) {
             var countLabelParts = [];
-            if (activeBundleCard) countLabelParts.push('1 Bundle');
+            if (activeBundles.length) countLabelParts.push(activeBundles.length + ' Bundle' + (activeBundles.length !== 1 ? 's' : ''));
             if (chosenBookings.length) countLabelParts.push(chosenBookings.length + ' Booking' + (chosenBookings.length !== 1 ? 's' : ''));
             statusTextEl.textContent = countLabelParts.length
               ? countLabelParts.join(' · ') + ' (' + totalGuests + ' guests)'
@@ -1925,7 +1942,7 @@
             primarySvcId = svcSelect.options[1].value;
           }
           var prevSvcId = svcSelect ? svcSelect.value : '';
-          if (svcSelect && (chosenBookings.length > 0 || activeBundleCard)) {
+          if (svcSelect && (chosenBookings.length > 0 || activeBundles.length > 0)) {
             svcSelect.value = primarySvcId;
             svcSelect.classList.add('has-value');
           } else if (svcSelect) {
@@ -2369,8 +2386,23 @@ function vbQuickSelectService(svcId) {
   var visitorPointsBalance = {{ loyalty_balance or 0 }};
 
   function getSelectionSnapshot() {
-    var bId = (bundleSelect && bundleSelect.value) ? String(bundleSelect.value).trim() : '';
-    var bGuests = bId && bundleGuestsInput ? (parseInt(bundleGuestsInput.value || '0', 10) || 0) : 0;
+    var bundles = [];
+    var bundleGuestSum = 0;
+    document.querySelectorAll('.vb-bundle-item').forEach(function(card) {
+      var chk = card.querySelector('.vb-bundle-check-native');
+      if (!chk || !chk.checked) return;
+      var bid = String(card.getAttribute('data-bundle-id') || '').trim();
+      var gInp = card.querySelector('.vb-bundle-guest-input');
+      var gVal = gInp ? (parseInt(gInp.value || '0', 10) || 0) : 0;
+      if (bid && gVal > 0) {
+        bundles.push({
+          bundleId: bid,
+          guests: gVal,
+          excludedIds: typeof vbGetExcludedServiceIds === 'function' ? vbGetExcludedServiceIds(card) : []
+        });
+        bundleGuestSum += gVal;
+      }
+    });
     var items = [];
     var bookingGuestSum = 0;
     document.querySelectorAll('.vb-booking-qty-input').forEach(function(inp) {
@@ -2384,14 +2416,15 @@ function vbQuickSelectService(svcId) {
         }
       }
     });
-    var totalGuests = bGuests + bookingGuestSum;
+    var totalGuests = bundleGuestSum + bookingGuestSum;
     return {
-      hasBundle: !!bId,
-      bundleId: bId,
-      bundleGuests: bGuests,
+      bundles: bundles,
+      hasBundle: bundles.length > 0,
+      bundleId: bundles.length > 0 ? bundles[0].bundleId : '',
+      bundleGuests: bundleGuestSum,
       items: items,
       hasBookingItems: items.length > 0,
-      hasSelection: !!(bId || items.length > 0) && totalGuests > 0,
+      hasSelection: !!(bundles.length > 0 || items.length > 0) && totalGuests > 0,
       totalGuests: totalGuests
     };
   }
@@ -2461,6 +2494,9 @@ function vbQuickSelectService(svcId) {
     });
     if (snap.hasBundle) {
       params.set('bundle_guests', String(snap.bundleGuests));
+      snap.bundles.forEach(function(bItem) {
+        params.set('bundle_qty_' + bItem.bundleId, String(bItem.guests));
+      });
     }
     snap.items.forEach(function(item) {
       params.set('booking_qty_' + item.serviceId, String(item.guests));
@@ -2892,10 +2928,12 @@ function vbQuickSelectService(svcId) {
   function syncAddOnsVisibility() {
     var snap = getSelectionSnapshot();
     var chosenIds = snap.items.map(function(i) { return String(i.serviceId); });
-    var activeBundleCard = snap.bundleId
-      ? document.querySelector('.vb-bundle-item[data-bundle-id="' + snap.bundleId + '"]')
-      : null;
-    var bundleExcludedIds = activeBundleCard ? vbGetExcludedServiceIds(activeBundleCard) : [];
+    var bundleExcludedIds = [];
+    (snap.bundles || []).forEach(function(bItem) {
+      (bItem.excludedIds || []).forEach(function(exId) {
+        if (bundleExcludedIds.indexOf(exId) === -1) bundleExcludedIds.push(exId);
+      });
+    });
     document.querySelectorAll('.vb-addon-item').forEach(function(item) {
       var sid = String(item.getAttribute('data-service-id') || '');
       var isBooked = chosenIds.indexOf(sid) !== -1 || bundleExcludedIds.indexOf(sid) !== -1;
@@ -3226,14 +3264,15 @@ function vbQuickSelectService(svcId) {
       eventBanner.style.display = 'flex';
     }
 
-    // 3. Process Bundle parameter (?bundle_id=X)
-    var urlBundleId = urlParams.get('bundle_id') || urlParams.get('bundle');
-    if (urlBundleId) {
-      var bundleCard = document.querySelector('.vb-bundle-item[data-bundle-id="' + urlBundleId + '"]');
-      if (bundleCard && bundleSelect) {
-        bundleSelect.value = String(urlBundleId);
+    // 3. Process Bundle parameter (?bundle_id=X or multiple)
+    var urlBundleIds = urlParams.getAll('bundle_id').concat(urlParams.getAll('bundle')).filter(Boolean);
+    urlBundleIds.forEach(function(bid) {
+      var bundleCard = document.querySelector('.vb-bundle-item[data-bundle-id="' + bid + '"]');
+      if (bundleCard) {
+        var bChk = bundleCard.querySelector('.vb-bundle-check-native');
+        if (bChk) bChk.checked = true;
       }
-    }
+    });
 
     if (typeof vbSyncSelectBookings === 'function') {
       vbSyncSelectBookings(false);
@@ -3255,7 +3294,7 @@ function vbQuickSelectService(svcId) {
     updateFormState();
 
     // Smooth scroll down to booking form if navigated via parameters or anchor
-    if (urlServiceId || urlEventName || urlEventId || urlBundleId || urlParams.get('promo') || window.location.hash === '#new-booking') {
+    if (urlServiceId || urlEventName || urlEventId || urlBundleIds.length > 0 || urlParams.get('promo') || window.location.hash === '#new-booking') {
       var bookingCard = document.getElementById('new-booking');
       if (bookingCard) {
         setTimeout(function() {
