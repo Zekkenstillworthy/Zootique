@@ -51,6 +51,9 @@ class PriceBreakdown:
     kids_discount: float = 0.0
     pwd_senior_info: dict | None = None
     kids_info: dict | None = None
+    total_guests: int | None = None
+    bundle_guests: int | None = None
+    booking_items_info: list[dict] | None = None
 
     def as_dict(self) -> dict:
         data = {
@@ -67,6 +70,12 @@ class PriceBreakdown:
             data["pwd_senior"] = self.pwd_senior_info
         if self.kids_info:
             data["kids"] = self.kids_info
+        if self.total_guests is not None:
+            data["total_guests"] = int(self.total_guests)
+        if self.bundle_guests is not None:
+            data["bundle_guests"] = int(self.bundle_guests)
+        if self.booking_items_info is not None:
+            data["booking_items"] = list(self.booking_items_info)
         return data
 
 
@@ -219,9 +228,11 @@ def _discount(amount: Decimal, discount_type: str, value: float) -> Decimal:
 
 def calculate_booking_price(
     *,
-    service: Service,
-    guests: int,
+    service: Service | None = None,
+    guests: int = 1,
     bundle: BookingBundle | None = None,
+    bundle_guests: int | None = None,
+    booking_items: list[tuple[Service, int]] | None = None,
     promotion: Promotion | None = None,
     add_ons: list[Service] | None = None,
     loyalty_points: int = 0,
@@ -232,67 +243,177 @@ def calculate_booking_price(
     pwd_senior_id: str = "",
     kid_profiles: list[dict] | None = None,
 ) -> PriceBreakdown:
-    if not service or service.price is None or float(service.price) < 0:
-        raise PricingError("Service price is invalid.")
-    if guests < 1:
-        raise PricingError("Guests must be at least one.")
     if pwd_senior_count < 0:
         raise PricingError("PWD/Senior guest count cannot be negative.")
     if pwd_senior_rate < 0 or pwd_senior_rate > 100:
         raise PricingError("PWD/Senior discount rate must be between 0% and 100%.")
     normalized_kids = list(kid_profiles or [])
-    if pwd_senior_count + len(normalized_kids) > guests:
-        raise PricingError("Combined PWD/Senior and Kids count cannot exceed total guests.")
-    if bundle:
-        if not bundle.is_active or bundle.zoo_id != service.zoo_id:
-            raise PricingError("The selected bundle is unavailable for this service.")
-        # Support multi-service bundles: use applies_to_service() when available,
-        # fall back to legacy service_id check for SimpleNamespace objects in tests.
-        if callable(getattr(bundle, "applies_to_service", None)):
-            if not bundle.applies_to_service(service.id):
-                raise PricingError("The selected bundle is not available for this service.")
-        elif getattr(bundle, "service_id", None) and bundle.service_id != service.id:
-            raise PricingError("The selected bundle is not available for this service.")
-        if guests < bundle.min_guests or guests > bundle.max_guests:
-            raise PricingError("Guest quantity is outside the selected bundle limits.")
-        today = visit_date or date.today()
-        if bundle.valid_from and today < bundle.valid_from:
-            raise PricingError("The selected bundle is not active yet.")
-        if bundle.valid_until and today > bundle.valid_until:
-            raise PricingError("The selected bundle has expired.")
 
+    structured_mode = booking_items is not None or bundle_guests is not None
     lines: list[PriceLine] = []
-    if bundle:
-        base_unit = Decimal(str(bundle.price))
-        base_amount = base_unit
-        bundle_discount = _discount(base_amount, bundle.discount_type, bundle.discount_value)
-        lines.append(
-            PriceLine(
-                bundle.name,
-                1,
-                _money(base_unit),
-                _money(bundle_discount),
-                _money(base_amount - bundle_discount),
+    discount = Decimal("0")
+    selected_service_ids: set[int] = set()
+    booking_items_meta: list[dict] | None = None
+    effective_bundle_guests: int | None = None
+
+    if not structured_mode:
+        if not service or service.price is None or float(service.price) < 0:
+            raise PricingError("Service price is invalid.")
+        if guests < 1:
+            raise PricingError("Guests must be at least one.")
+        if pwd_senior_count + len(normalized_kids) > guests:
+            raise PricingError("Combined PWD/Senior and Kids count cannot exceed total guests.")
+        reference_zoo_id = service.zoo_id
+        selected_service_ids.add(service.id)
+        if bundle:
+            if not bundle.is_active or bundle.zoo_id != service.zoo_id:
+                raise PricingError("The selected bundle is unavailable for this service.")
+            if callable(getattr(bundle, "applies_to_service", None)):
+                if not bundle.applies_to_service(service.id):
+                    raise PricingError("The selected bundle is not available for this service.")
+            elif getattr(bundle, "service_id", None) and bundle.service_id != service.id:
+                raise PricingError("The selected bundle is not available for this service.")
+            if guests < bundle.min_guests or guests > bundle.max_guests:
+                raise PricingError("Guest quantity is outside the selected bundle limits.")
+            today = visit_date or date.today()
+            if bundle.valid_from and today < bundle.valid_from:
+                raise PricingError("The selected bundle is not active yet.")
+            if bundle.valid_until and today > bundle.valid_until:
+                raise PricingError("The selected bundle has expired.")
+
+        if bundle:
+            base_unit = Decimal(str(bundle.price))
+            base_amount = base_unit
+            bundle_discount = _discount(base_amount, bundle.discount_type, bundle.discount_value)
+            lines.append(
+                PriceLine(
+                    bundle.name,
+                    1,
+                    _money(base_unit),
+                    _money(bundle_discount),
+                    _money(base_amount - bundle_discount),
+                )
             )
-        )
+        else:
+            base_unit = Decimal(str(service.price))
+            base_amount = base_unit * Decimal(str(guests))
+            bundle_discount = Decimal("0")
+            lines.append(
+                PriceLine(
+                    service.name,
+                    guests,
+                    _money(base_unit),
+                    0.0,
+                    _money(base_amount),
+                )
+            )
+
+        net_base_amount = base_amount - bundle_discount
+        subtotal = net_base_amount
+        discount = bundle_discount
+        total_guests = guests
     else:
-        base_unit = Decimal(str(service.price))
-        base_amount = base_unit * Decimal(str(guests))
-        bundle_discount = Decimal("0")
-        lines.append(
-            PriceLine(
-                service.name,
-                guests,
-                _money(base_unit),
-                0.0,
-                _money(base_amount),
-            )
+        active_items = [
+            (svc, int(qty))
+            for svc, qty in (booking_items or [])
+            if svc is not None and int(qty or 0) > 0
+        ]
+        target_bundle_guests = int(bundle_guests if bundle_guests is not None else 0)
+        if not bundle and not active_items:
+            raise PricingError("Select a booking bundle or at least one booking.")
+        if bundle and target_bundle_guests < 1:
+            raise PricingError("Bundle guest count must be at least 1.")
+
+        reference_zoo_id = (
+            bundle.zoo_id
+            if bundle
+            else (active_items[0][0].zoo_id if active_items else getattr(service, "zoo_id", None))
         )
 
-    net_base_amount = base_amount - bundle_discount
-    subtotal = net_base_amount
-    discount = bundle_discount
-    per_guest_share = net_base_amount / Decimal(str(guests)) if guests > 0 else Decimal("0")
+        if bundle:
+            if not bundle.is_active or (reference_zoo_id and bundle.zoo_id != reference_zoo_id):
+                raise PricingError("The selected bundle is unavailable.")
+            min_g = max(int(getattr(bundle, "min_guests", 1) or 1), 1)
+            max_g = max(int(getattr(bundle, "max_guests", 50) or 50), min_g)
+            if target_bundle_guests < min_g or target_bundle_guests > max_g:
+                raise PricingError(
+                    f"Guest quantity for '{bundle.name}' must be between {min_g} and {max_g}."
+                )
+            today = visit_date or date.today()
+            if bundle.valid_from and today < bundle.valid_from:
+                raise PricingError("The selected bundle is not active yet.")
+            if bundle.valid_until and today > bundle.valid_until:
+                raise PricingError("The selected bundle has expired.")
+
+            if active_items:
+                if callable(getattr(bundle, "included_service_choice_ids", None)):
+                    excluded_ids = bundle.included_service_choice_ids([s for s, _ in active_items])
+                elif callable(getattr(bundle, "get_service_id_list", None)):
+                    excluded_ids = set(bundle.get_service_id_list())
+                else:
+                    sid = getattr(bundle, "service_id", None)
+                    excluded_ids = {sid} if sid else set()
+                for svc, _ in active_items:
+                    if svc.id in excluded_ids:
+                        raise PricingError(
+                            f"'{svc.name}' is already included in '{bundle.name}' and excluded from Booking Choices."
+                        )
+
+            effective_bundle_guests = target_bundle_guests
+            bundle_unit = Decimal(str(bundle.price))
+            bundle_discount = _discount(bundle_unit, bundle.discount_type, bundle.discount_value)
+            discount += bundle_discount
+            lines.append(
+                PriceLine(
+                    f"{bundle.name} ({target_bundle_guests} guest{'s' if target_bundle_guests != 1 else ''})",
+                    1,
+                    _money(bundle_unit),
+                    _money(bundle_discount),
+                    _money(bundle_unit - bundle_discount),
+                )
+            )
+
+        booking_items_meta = []
+        for svc, qty in active_items:
+            if svc.price is None or float(svc.price) < 0:
+                raise PricingError(f"Price for '{svc.name}' is invalid.")
+            if reference_zoo_id and svc.zoo_id != reference_zoo_id:
+                raise PricingError("All selected bookings must belong to the same park.")
+            max_cap = max(int(getattr(svc, "max_guest_capacity", None) or 50), 1)
+            if qty < 1 or qty > max_cap:
+                raise PricingError(f"Guest quantity for '{svc.name}' must be between 1 and {max_cap}.")
+            selected_service_ids.add(svc.id)
+            unit_p = Decimal(str(svc.price))
+            line_tot = unit_p * Decimal(str(qty))
+            lines.append(
+                PriceLine(
+                    svc.name,
+                    qty,
+                    _money(unit_p),
+                    0.0,
+                    _money(line_tot),
+                )
+            )
+            booking_items_meta.append(
+                {
+                    "service_id": int(svc.id),
+                    "name": svc.name,
+                    "guests": int(qty),
+                    "unit_price": _money(unit_p),
+                    "total": _money(line_tot),
+                }
+            )
+
+        total_guests = (target_bundle_guests if bundle else 0) + sum(qty for _, qty in active_items)
+        if total_guests < 1:
+            raise PricingError("Total guests must be at least one.")
+        if pwd_senior_count + len(normalized_kids) > total_guests:
+            raise PricingError("Combined PWD/Senior and Kids count cannot exceed total guests.")
+
+        net_base_amount = sum(Decimal(str(line.total)) for line in lines)
+        subtotal = net_base_amount
+
+    per_guest_share = net_base_amount / Decimal(str(total_guests)) if total_guests > 0 else Decimal("0")
 
     pwd_senior_discount = Decimal("0")
     pwd_senior_info = None
@@ -330,8 +451,8 @@ def calculate_booking_price(
     for add_on in add_ons or []:
         if (
             not add_on
-            or add_on.id == service.id
-            or add_on.zoo_id != service.zoo_id
+            or add_on.id in selected_service_ids
+            or (reference_zoo_id and add_on.zoo_id != reference_zoo_id)
             or add_on.price is None
             or float(add_on.price) < 0
         ):
@@ -341,7 +462,7 @@ def calculate_booking_price(
         lines.append(PriceLine(add_on.name, 1, _money(Decimal(str(add_on.price))), 0.0, _money(amount)))
 
     if promotion:
-        if promotion.zoo_id not in {None, service.zoo_id}:
+        if promotion.zoo_id not in {None, reference_zoo_id}:
             raise PricingError("Promotion does not belong to the selected zoo.")
         if not getattr(promotion, "is_active", True):
             raise PricingError("The selected promotion is inactive.")
@@ -388,6 +509,9 @@ def calculate_booking_price(
         kids_discount=_money(kids_discount),
         pwd_senior_info=pwd_senior_info,
         kids_info=kids_info,
+        total_guests=(total_guests if structured_mode else None),
+        bundle_guests=effective_bundle_guests,
+        booking_items_info=booking_items_meta,
     )
 
 

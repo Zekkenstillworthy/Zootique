@@ -361,7 +361,7 @@ class RemainingFeatureTestCase(unittest.TestCase):
             response = self.client.get("/visitor/bookings")
             body = response.get_data(as_text=True)
             self.assertEqual(response.status_code, 200)
-            self.assertIn('href="#all-reservations"', body)
+            self.assertIn('href="/visitor/my-bookings"', body)
             self.assertIn("Wednesday", body)
             self.assertNotIn("Mondays are reserved", body)
             self.assertNotIn('id="custom-guests-input"', body)

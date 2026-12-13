@@ -293,6 +293,46 @@ class BookingBundle(db.Model):
         ids = self.get_service_id_list()
         return not ids or service_id in ids
 
+    def included_service_choice_ids(self, services: list[Service]) -> set[int]:
+        """Return IDs of individual Booking choices already covered by this bundle."""
+        explicit_ids = set(self.get_service_id_list())
+        booking_inclusions = [item.lower() for item in self.get_booking_inclusion_list()]
+        matched: set[int] = set()
+        for svc in services or []:
+            if not svc:
+                continue
+            svc_id = getattr(svc, 'id', None)
+            if svc_id in explicit_ids:
+                matched.add(int(svc_id))
+                continue
+            svc_name = (getattr(svc, 'name', None) or '').lower()
+            svc_cat = (getattr(svc, 'category', None) or '').lower()
+            for inc in booking_inclusions:
+                if 'adult' in inc and 'adult' in svc_name:
+                    matched.add(int(svc_id))
+                    break
+                if ('kid' in inc or 'child' in inc) and ('kid' in svc_name or 'child' in svc_name):
+                    matched.add(int(svc_id))
+                    break
+                if ('pwd' in inc or 'senior' in inc) and ('pwd' in svc_name or 'senior' in svc_name):
+                    matched.add(int(svc_id))
+                    break
+                if 'guided tour' in inc and ('guided' in svc_name or 'guided tour' in svc_cat):
+                    matched.add(int(svc_id))
+                    break
+                if 'vip' in inc and 'vip' in svc_name:
+                    matched.add(int(svc_id))
+                    break
+                if 'park admission' in inc and ('admission' in svc_name or 'entrance' in svc_name):
+                    matched.add(int(svc_id))
+                    break
+                if inc.startswith('event:'):
+                    ev_part = inc.split('event:', 1)[1].strip()
+                    if ev_part and ev_part in svc_name:
+                        matched.add(int(svc_id))
+                        break
+        return matched
+
     def is_valid_today(self) -> bool:
         """True when today is within valid_from..valid_until (blank = no limit)."""
         from datetime import date as _date

@@ -161,6 +161,68 @@ class PricingServiceTestCase(unittest.TestCase):
                 kid_profiles=[kid],
             )
 
+    def test_structured_bundle_plus_booking_items_and_total_guests(self):
+        adult = SimpleNamespace(id=10, zoo_id=7, name="Adult Pass", price=345, max_guest_capacity=50, category="Guided Tours")
+        kids = SimpleNamespace(id=11, zoo_id=7, name="Kids Pass", price=295, max_guest_capacity=30, category="Guided Tours")
+        bundle = SimpleNamespace(
+            id=20, zoo_id=7, service_id=None, name="Adult Safari Bundle", price=900,
+            discount_type="none", discount_value=0, min_guests=2, max_guests=6,
+            valid_from=None, valid_until=None, is_active=True,
+            get_service_id_list=lambda: [10],
+            get_booking_inclusion_list=lambda: ["Adult Pass Booking"],
+            included_service_choice_ids=lambda svcs: {10},
+        )
+        result = calculate_booking_price(
+            service=kids,
+            guests=5,
+            bundle=bundle,
+            bundle_guests=3,
+            booking_items=[(kids, 2)],
+        )
+        # Bundle 900 + 2 * Kids 295 = 1490
+        self.assertEqual(result.total_guests, 5)
+        self.assertEqual(result.bundle_guests, 3)
+        self.assertEqual(result.subtotal, 1490.0)
+        self.assertEqual(result.total, 1490.0)
+        self.assertEqual(len(result.lines), 2)
+        breakdown = result.as_dict()
+        self.assertEqual(breakdown["total_guests"], 5)
+        self.assertEqual(breakdown["bundle_guests"], 3)
+        self.assertEqual(len(breakdown["booking_items"]), 1)
+        self.assertEqual(breakdown["booking_items"][0]["service_id"], 11)
+        self.assertEqual(breakdown["booking_items"][0]["guests"], 2)
+
+    def test_structured_bundle_excludes_included_booking_from_items(self):
+        adult = SimpleNamespace(id=10, zoo_id=7, name="Adult Pass", price=345, max_guest_capacity=50)
+        bundle = SimpleNamespace(
+            id=20, zoo_id=7, service_id=None, name="Adult Safari Bundle", price=900,
+            discount_type="none", discount_value=0, min_guests=2, max_guests=6,
+            valid_from=None, valid_until=None, is_active=True,
+            get_service_id_list=lambda: [10],
+            included_service_choice_ids=lambda svcs: {10},
+        )
+        with self.assertRaises(PricingError):
+            calculate_booking_price(
+                service=adult,
+                guests=4,
+                bundle=bundle,
+                bundle_guests=3,
+                booking_items=[(adult, 1)],
+            )
+
+    def test_structured_bundle_guest_min_max_enforced(self):
+        bundle = SimpleNamespace(
+            id=20, zoo_id=7, service_id=None, name="Group Pack", price=1500,
+            discount_type="none", discount_value=0, min_guests=3, max_guests=8,
+            valid_from=None, valid_until=None, is_active=True,
+            get_service_id_list=lambda: [],
+            included_service_choice_ids=lambda svcs: set(),
+        )
+        with self.assertRaises(PricingError):
+            calculate_booking_price(guests=2, bundle=bundle, bundle_guests=2, booking_items=[])
+        with self.assertRaises(PricingError):
+            calculate_booking_price(guests=9, bundle=bundle, bundle_guests=9, booking_items=[])
+
 
 if __name__ == "__main__":
     unittest.main()

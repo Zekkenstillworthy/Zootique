@@ -675,6 +675,138 @@ def animal_detail(animal_id: int):
 
     abort(404)
 
+def _parse_structured_booking_selection(mapping, selected_zoo_id: int | None):
+    """Parse structured bundle_guests + per-booking quantities, or fall back to legacy service_id/guests."""
+    raw_items_json = (mapping.get("booking_items") or "").strip()
+    qty_entries: dict[int, int] = {}
+
+    if raw_items_json:
+        try:
+            parsed = json.loads(raw_items_json)
+            if isinstance(parsed, list):
+                for entry in parsed:
+                    if not isinstance(entry, dict):
+                        continue
+                    sid = entry.get("service_id")
+                    qty = entry.get("guests", 0)
+                    if str(sid).isdigit():
+                        q_int = int(qty or 0)
+                        if q_int > 0:
+                            qty_entries[int(sid)] = q_int
+        except (ValueError, TypeError):
+            pass
+
+    for key in mapping.keys():
+        if key.startswith("booking_qty_"):
+            sid_part = key[len("booking_qty_"):]
+            if sid_part.isdigit():
+                try:
+                    q_int = int((mapping.get(key) or "0").strip() or 0)
+                except (ValueError, TypeError) as exc:
+                    raise PricingError("Per-booking guest quantity must be a whole number.") from exc
+                if q_int > 0:
+                    qty_entries[int(sid_part)] = q_int
+
+    has_booking_qty_fields = bool(raw_items_json) or any(k.startswith("booking_qty_") for k in mapping.keys())
+    has_bundle_guests = (mapping.get("bundle_guests") or "").strip() != ""
+    structured_mode = has_booking_qty_fields or has_bundle_guests
+
+    bundle_id_raw = mapping.get("bundle_id")
+    bundle_id = int(bundle_id_raw) if bundle_id_raw and str(bundle_id_raw).isdigit() else None
+    bundle = db.session.get(BookingBundle, bundle_id) if bundle_id else None
+    if bundle_id and not bundle:
+        raise PricingError("Selected booking bundle was not found.")
+
+    if not structured_mode:
+        sid_raw = mapping.get("service_id")
+        service_id = int(sid_raw) if sid_raw and str(sid_raw).isdigit() else None
+        service = db.session.get(Service, service_id) if service_id else None
+        guests_raw = mapping.get("guests")
+        guests = int(guests_raw) if guests_raw and str(guests_raw).lstrip("-").isdigit() else 1
+        return {
+            "structured": False,
+            "service": service,
+            "bundle": bundle,
+            "bundle_guests": None,
+            "booking_items": None,
+            "guests": guests,
+            "involved_services": [service] if service else [],
+        }
+
+    bundle_guests = 0
+    if bundle:
+        raw_bg = (mapping.get("bundle_guests") or "").strip()
+        if raw_bg:
+            try:
+                bundle_guests = int(raw_bg)
+            except ValueError as exc:
+                raise PricingError("Bundle guest count must be a whole number.") from exc
+        else:
+            bundle_guests = max(int(bundle.min_guests or 1), 1)
+    elif has_bundle_guests:
+        try:
+            if int((mapping.get("bundle_guests") or "0").strip() or 0) > 0:
+                raise PricingError("Please select a booking bundle for bundle guests.")
+        except ValueError:
+            pass
+
+    booking_items: list[tuple[Service, int]] = []
+    if qty_entries:
+        services_by_id = {
+            s.id: s
+            for s in Service.query.filter(Service.id.in_(list(qty_entries.keys()))).all()
+        }
+        for sid, qty in qty_entries.items():
+            svc = services_by_id.get(sid)
+            if not svc or svc.service_status != "Active":
+                raise PricingError("One of the selected bookings is no longer available.")
+            if selected_zoo_id and svc.zoo_id != selected_zoo_id:
+                raise PricingError("Selected booking is not available for your chosen zoo.")
+            booking_items.append((svc, qty))
+
+    if not bundle and not booking_items:
+        raise PricingError("Please select a Booking Bundle or enter Guest Quantity for at least one Booking.")
+
+    primary_service = booking_items[0][0] if booking_items else None
+    bundle_services: list[Service] = []
+    if bundle:
+        bundle_svc_ids = bundle.get_service_id_list()
+        if bundle_svc_ids:
+            bundle_services = Service.query.filter(Service.id.in_(bundle_svc_ids)).all()
+            if not primary_service:
+                active_bundle_svcs = [s for s in bundle_services if s.service_status == "Active"]
+                primary_service = active_bundle_svcs[0] if active_bundle_svcs else (bundle_services[0] if bundle_services else None)
+    if not primary_service:
+        sid_raw = mapping.get("service_id")
+        if sid_raw and str(sid_raw).isdigit():
+            primary_service = db.session.get(Service, int(sid_raw))
+    if not primary_service and bundle:
+        primary_service = (
+            Service.query.filter_by(zoo_id=bundle.zoo_id, service_status="Active")
+            .order_by(Service.id.asc())
+            .first()
+        )
+
+    total_guests = (bundle_guests if bundle else 0) + sum(qty for _, qty in booking_items)
+    involved_services = [svc for svc, _ in booking_items]
+    for bs in bundle_services:
+        if all(existing.id != bs.id for existing in involved_services):
+            involved_services.append(bs)
+    if primary_service and all(existing.id != primary_service.id for existing in involved_services):
+        involved_services.append(primary_service)
+
+    return {
+        "structured": True,
+        "service": primary_service,
+        "bundle": bundle,
+        "bundle_guests": (bundle_guests if bundle else 0),
+        "booking_items": booking_items,
+        "guests": total_guests,
+        "involved_services": involved_services,
+        "bundle_services": bundle_services,
+    }
+
+
 @visitor_bp.route("/bookings", methods=["GET", "POST"])
 @visitor_login_required
 def my_bookings():
@@ -684,11 +816,8 @@ def my_bookings():
 
     if request.method == "POST":
         selected_zoo_id = _selected_zoo_id()
-        service_id = request.form.get("service_id", type=int)
         booking_date = (request.form.get("date") or "").strip()
         time = (request.form.get("time") or "").strip()
-        guests = request.form.get("guests", type=int) or 1
-        bundle_id = request.form.get("bundle_id", type=int)
         add_on_ids = {
             value for value in request.form.getlist("add_on_ids", type=int)
             if value
@@ -703,61 +832,81 @@ def my_bookings():
             flash("Redeemed points must be in steps of 100.", "error")
             return redirect(url_for("visitor.my_bookings"))
 
-        if not service_id:
-            flash("Please select a service to book.", "error")
+        try:
+            parsed_sel = _parse_structured_booking_selection(request.form, selected_zoo_id)
+        except PricingError as exc:
+            flash(str(exc), "error")
             return redirect(url_for("visitor.my_bookings"))
-        service = db.session.get(Service, service_id)
+
+        structured = parsed_sel["structured"]
+        service = parsed_sel["service"]
+        bundle = parsed_sel["bundle"]
+        bundle_guests = parsed_sel["bundle_guests"]
+        booking_items = parsed_sel["booking_items"]
+        guests = parsed_sel["guests"]
+        involved_services = parsed_sel["involved_services"]
+
         if not service:
-            flash("Selected service was not found.", "error")
+            flash("Please select a booking or bundle to reserve.", "error")
             return redirect(url_for("visitor.my_bookings"))
         if service.service_status != "Active":
             flash("This service is not currently available for booking.", "error")
             return redirect(url_for("visitor.my_bookings"))
-        bundle = db.session.get(BookingBundle, bundle_id) if bundle_id else None
-        if bundle_id and not bundle:
-            flash("Selected booking bundle was not found.", "error")
-            return redirect(url_for("visitor.my_bookings"))
+
+        target_zoo_id = service.zoo_id
         if bundle and not bundle.is_active:
             flash("This booking bundle is not currently available.", "error")
             return redirect(url_for("visitor.my_bookings"))
-        if bundle and bundle.zoo_id != service.zoo_id:
-            flash("This booking bundle is not available for the selected experience.", "error")
+        if bundle and bundle.zoo_id != target_zoo_id:
+            flash("This booking bundle is not available for the selected park.", "error")
             return redirect(url_for("visitor.my_bookings"))
-        if bundle and not bundle.applies_to_service(service.id):
+        if not structured and bundle and not bundle.applies_to_service(service.id):
             flash("This booking bundle does not include the selected experience.", "error")
             return redirect(url_for("visitor.my_bookings"))
         if bundle and not bundle.is_valid_today():
             flash("This booking bundle is outside its valid booking dates.", "error")
             return redirect(url_for("visitor.my_bookings"))
-        min_guests, max_guests = guest_limits(service=service, bundle=bundle)
-        if guests < min_guests or guests > max_guests:
-            flash(
-                f"Select between {min_guests} and {max_guests} guest(s) for this selection.",
-                "error",
-            )
-            return redirect(url_for("visitor.my_bookings"))
+
+        if not structured:
+            min_guests, max_guests = guest_limits(service=service, bundle=bundle)
+            if guests < min_guests or guests > max_guests:
+                flash(
+                    f"Select between {min_guests} and {max_guests} guest(s) for this selection.",
+                    "error",
+                )
+                return redirect(url_for("visitor.my_bookings"))
+        elif bundle:
+            min_bg = max(int(bundle.min_guests or 1), 1)
+            max_bg = max(int(bundle.max_guests or 50), min_bg)
+            if bundle_guests < min_bg or bundle_guests > max_bg:
+                flash(
+                    f"Select between {min_bg} and {max_bg} guest(s) for {bundle.name}.",
+                    "error",
+                )
+                return redirect(url_for("visitor.my_bookings"))
+
         promotion_code = (request.form.get("promotion_code") or request.form.get("promotion_code_select") or "").strip().upper()
         promotion = (
-            Promotion.query.filter_by(code=promotion_code, zoo_id=service.zoo_id).first()
+            Promotion.query.filter_by(code=promotion_code, zoo_id=target_zoo_id).first()
             if promotion_code else None
         )
         if (
             promotion
             and promotion.promo_type
             and promotion.promo_type != "Valid For All"
-            and promotion.promo_type != service.category
+            and not any(s.category == promotion.promo_type for s in (involved_services or [service]))
         ):
             flash("This promotion is only valid for services in the same category.", "error")
             return redirect(url_for("visitor.my_bookings"))
         add_ons = Service.query.filter(
             Service.id.in_(add_on_ids),
-            Service.zoo_id == service.zoo_id,
+            Service.zoo_id == target_zoo_id,
         ).all() if add_on_ids else []
         if any(add_on.service_status != "Active" for add_on in add_ons):
             flash("Coming Soon services cannot be added to a booking.", "error")
             return redirect(url_for("visitor.my_bookings"))
         if bundle and (
-            bundle.zoo_id != service.zoo_id
+            bundle.zoo_id != target_zoo_id
             or any(
                 bundled_service.service_status != "Active"
                 for bundled_service in Service.query.filter(
@@ -807,6 +956,8 @@ def my_bookings():
                 service=service,
                 guests=guests,
                 bundle=bundle,
+                bundle_guests=(bundle_guests if structured else None),
+                booking_items=(booking_items if structured else None),
                 promotion=promotion,
                 add_ons=add_ons,
                 loyalty_points=loyalty_points,
@@ -821,13 +972,23 @@ def my_bookings():
             flash(str(exc), "error")
             return redirect(url_for("visitor.my_bookings"))
 
+        if structured:
+            parts: list[str] = []
+            if bundle:
+                parts.append(f"{bundle.name} ({bundle_guests})")
+            for item_svc, item_qty in (booking_items or []):
+                parts.append(f"{item_qty}x {item_svc.name}")
+            display_service_name = (" + ".join(parts) if parts else service.name)[:100]
+        else:
+            display_service_name = service.name[:100]
+
         booking = Booking(
             id=_generate_booking_id(),
             user_id=(user.id if _booking_supports_user_id() else None),
             visitor_name=(user.full_name or user.email),
             service_id=service.id,
             zoo_id=service.zoo_id,
-            service_name=service.name,
+            service_name=display_service_name,
             date=booking_date,
             time=time,
             guests=guests,
@@ -1059,6 +1220,10 @@ def my_bookings():
             selected_service_id = services[0].id
 
     opening_disp, closing_disp, _ = get_zoo_visiting_hours(selected_zoo_id, [availability_service] if availability_service else services)
+    bundle_excluded_service_ids = {
+        bundle.id: sorted(bundle.included_service_choice_ids(services))
+        for bundle in bundles
+    }
     return render_template(
         "visitor/bookings.html",
         services=services,
@@ -1067,6 +1232,7 @@ def my_bookings():
         points=points,
         status_counts=status_counts,
         bundles=bundles,
+        bundle_excluded_service_ids=bundle_excluded_service_ids,
         promotions=promotions,
         events=events,
         add_on_services=add_on_services,
@@ -1197,23 +1363,30 @@ def my_reservations():
 @visitor_login_required
 def booking_quote():
     user = _current_user()
-    service_id = request.args.get("service_id", type=int)
-    guests = request.args.get("guests", type=int) or 1
-    service = db.session.get(Service, service_id) if service_id else None
+    selected_zoo_id = _selected_zoo_id()
+    try:
+        parsed_sel = _parse_structured_booking_selection(request.args, selected_zoo_id)
+    except PricingError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 422
+
+    structured = parsed_sel["structured"]
+    service = parsed_sel["service"]
+    bundle = parsed_sel["bundle"]
+    bundle_guests = parsed_sel["bundle_guests"]
+    booking_items = parsed_sel["booking_items"]
+    guests = parsed_sel["guests"]
+    involved_services = parsed_sel["involved_services"]
+
     if (
         not service
         or service.service_status != "Active"
-        or (_selected_zoo_id() and service.zoo_id != _selected_zoo_id())
+        or (selected_zoo_id and service.zoo_id != selected_zoo_id)
     ):
         return jsonify({"success": False, "error": "Selected service was not found."}), 404
-    bundle_id = request.args.get("bundle_id", type=int)
-    bundle = db.session.get(BookingBundle, bundle_id) if bundle_id else None
-    if bundle_id and not bundle:
-        return jsonify({"success": False, "error": "Selected booking bundle was not found."}), 404
     if bundle and (
         not bundle.is_active
         or bundle.zoo_id != service.zoo_id
-        or not bundle.applies_to_service(service.id)
+        or (not structured and not bundle.applies_to_service(service.id))
         or not bundle.is_valid_today()
     ):
         return jsonify({
@@ -1231,7 +1404,7 @@ def booking_quote():
         promotion
         and promotion.promo_type
         and promotion.promo_type != "Valid For All"
-        and promotion.promo_type != service.category
+        and not any(s.category == promotion.promo_type for s in (involved_services or [service]))
     ):
         return jsonify({
             "success": False,
@@ -1245,6 +1418,8 @@ def booking_quote():
             service=service,
             guests=guests,
             bundle=bundle,
+            bundle_guests=(bundle_guests if structured else None),
+            booking_items=(booking_items if structured else None),
             promotion=promotion,
             add_ons=add_ons,
             loyalty_points=max(request.args.get("loyalty_points", type=int) or 0, 0),

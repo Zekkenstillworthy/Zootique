@@ -88,8 +88,8 @@ def validate_booking_details(*, date_value: str, time_value: str, guests: int) -
     # Arrival time defaults to opening time if not provided
     if not (time_value or "").strip():
         time_value = "09:00 AM"
-    if guests < 1 or guests > 50:
-        raise BookingValidationError("Guests must be between 1 and 50.")
+    if guests < 1 or guests > 500:
+        raise BookingValidationError("Guests must be between 1 and 500.")
 
 
 def _new_payment_reference(booking: Booking) -> str:
