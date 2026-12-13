@@ -1103,6 +1103,9 @@ def my_bookings():
     services = _maybe_filter_by_selected_zoo(
         Service.query.filter(Service.service_status == "Active"), Service
     ).order_by(Service.name.asc()).all()
+    catalog_services = _maybe_filter_by_selected_zoo(
+        Service.query.filter(Service.service_status.in_(("Active", "Coming Soon"))), Service
+    ).order_by(Service.id.asc()).all()
     bundles = [
         b for b in _maybe_filter_by_selected_zoo(BookingBundle.query, BookingBundle)
         .filter_by(is_active=True).order_by(BookingBundle.name.asc()).all()
@@ -1227,6 +1230,7 @@ def my_bookings():
     return render_template(
         "visitor/bookings.html",
         services=services,
+        catalog_services=catalog_services,
         total_bookings=total_bookings,
         total_spent=total_spent,
         points=points,

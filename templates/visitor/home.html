@@ -767,7 +767,7 @@
         {% endif %}
       </div>
       <div class="hero-actions">
-        <a href="{{ url_for('visitor.services') }}" class="btn-hero-primary">
+        <a href="{{ url_for('visitor.my_bookings') }}#new-booking" class="btn-hero-primary">
           Book a Tour
         </a>
         <a href="{{ url_for('visitor.list_zoos') }}" class="btn-hero-outline">
@@ -962,7 +962,7 @@
     <div class="section-title">
       <i class="fa-solid fa-circle-dot"></i> Our Services
     </div>
-    <a href="{{ url_for('visitor.services') }}" class="section-link">
+    <a href="{{ url_for('visitor.my_bookings') }}#vb-services-showcase" class="section-link">
       View All Services <i class="fa-solid fa-chevron-right" style="font-size:10px;"></i>
     </a>
   </div>

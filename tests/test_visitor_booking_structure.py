@@ -80,12 +80,25 @@ class VisitorBookingStructureTestCase(unittest.TestCase):
                 opening_time="08:00 AM",
                 closing_time="05:00 PM",
             )
-            db.session.add_all([adult_svc, kids_svc, safari_svc])
+            soon_svc = Service(
+                zoo_id=self.zoo_id,
+                name="Night Wildlife Trail",
+                price=490.0,
+                category="Recreational Activities",
+                description="Lantern walk\nNocturnal habitat briefing",
+                service_status="Coming Soon",
+                max_guest_capacity=12,
+                daily_capacity=50,
+                opening_time="08:00 AM",
+                closing_time="05:00 PM",
+            )
+            db.session.add_all([adult_svc, kids_svc, safari_svc, soon_svc])
             db.session.commit()
             self.adult_svc_id = adult_svc.id
             self.kids_svc_id = kids_svc.id
             self.safari_svc_id = safari_svc.id
-            self.created_service_ids = [adult_svc.id, kids_svc.id, safari_svc.id]
+            self.soon_svc_id = soon_svc.id
+            self.created_service_ids = [adult_svc.id, kids_svc.id, safari_svc.id, soon_svc.id]
 
             # Bundle explicitly includes Adult Pass + Adult Pass Booking inclusion
             adult_bundle = BookingBundle(
@@ -188,6 +201,15 @@ class VisitorBookingStructureTestCase(unittest.TestCase):
         self.assertIn("Full park entrance", html)
         self.assertIn("Total of Guests", html)
         self.assertIn(f'data-excluded-service-ids="[{self.adult_svc_id}]"', html)
+
+        # Experiences & Services showcase rendered inside /visitor/bookings page
+        self.assertIn('href="#vb-services-showcase"', html)
+        self.assertIn('id="vb-services-showcase"', html)
+        self.assertIn("Experiences &amp; Services", html)
+        self.assertIn("Night Wildlife Trail", html)
+        self.assertIn("Nocturnal habitat briefing", html)
+        self.assertIn("Coming Soon", html)
+        self.assertNotIn(f'name="booking_qty_{self.soon_svc_id}"', html)
 
     def test_booking_quote_with_bundle_and_non_excluded_booking_and_exclusion_enforcement(self):
         self._login_visitor()

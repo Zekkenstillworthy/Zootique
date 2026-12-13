@@ -1009,7 +1009,10 @@
         <h1 class="vb-hero-title">Reserve Your Wildlife Experience</h1>
         <p class="vb-hero-desc">Secure park passes, book guided habitat tours, and explore real-time visitor availability.</p>
       </div>
-      <div class="vb-hero-actions">
+      <div class="vb-hero-actions" style="display:flex;gap:0.6rem;flex-wrap:wrap;align-items:center;">
+        <a href="#vb-services-showcase" class="vb-btn-outline-warm">
+          <i class="fa-solid fa-compass"></i> Services
+        </a>
         <a href="{{ url_for('visitor.my_reservations') }}" class="vb-btn-outline-warm">
           <i class="fa-regular fa-calendar-check"></i> My Bookings
         </a>
@@ -1560,6 +1563,9 @@
                          {% if init_qty > 0 %}checked{% endif %}
                          style="accent-color: var(--vb-forest); width: 18px; height: 18px; margin-top: 3px; cursor: pointer; flex-shrink: 0;"
                          onclick="event.stopPropagation(); vbToggleBookingChoice('{{ service.id }}', this.checked)">
+                  {% if service.image_url %}
+                  <img src="{{ service.image_url }}" alt="{{ service.name }}" style="width:46px;height:46px;border-radius:10px;object-fit:cover;border:1px solid var(--vb-border);flex-shrink:0;" onerror="this.style.display='none';">
+                  {% endif %}
                   <div style="flex:1;min-width:0;">
                     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                       <span class="vb-exp-name">{{ service.name }}</span>
@@ -2164,8 +2170,163 @@
     </div>
   </div>
 
+  <!-- EXPERIENCES & SERVICES SHOWCASE INSIDE BOOKINGS PAGE -->
+  {% set showcase_services = catalog_services if catalog_services is defined else services %}
+  <section id="vb-services-showcase" style="margin-top: 2.25rem; background: #ffffff; border: 1.5px solid var(--vb-border); border-radius: 20px; padding: 1.75rem; box-shadow: 0 8px 26px rgba(20,56,35,0.06);">
+    <div style="display:flex; justify-content:space-between; align-items:flex-end; gap:1rem; flex-wrap:wrap; margin-bottom:1.25rem;">
+      <div>
+        <div style="font-size:0.75rem; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:var(--vb-terracotta); margin-bottom:0.25rem;">
+          <i class="fa-solid fa-compass" style="margin-right:5px;"></i>Explore Park Offerings
+        </div>
+        <h2 style="margin:0; font-family:var(--vb-font-display); font-size:1.55rem; font-weight:800; color:var(--vb-forest);">
+          Experiences &amp; Services
+        </h2>
+        <p id="vb-services-count-label" style="margin:0.3rem 0 0; font-size:0.88rem; color:var(--vb-text-muted);">
+          Showing {{ showcase_services|length }} service{% if showcase_services|length != 1 %}s{% endif %} &amp; experience{% if showcase_services|length != 1 %}s{% endif %}
+        </p>
+      </div>
+      <a href="#vb-select-bookings" class="vb-btn-outline-warm" style="font-size:0.84rem; padding:0.5rem 0.95rem;">
+        <i class="fa-solid fa-arrow-up"></i> Go to Select Bookings
+      </a>
+    </div>
+
+    <div class="vb-cat-pills" id="vb-showcase-category-pills" style="margin-bottom:1.35rem;" role="navigation" aria-label="Service categories">
+      <button type="button" class="vb-cat-pill is-selected" data-cat="" onclick="vbFilterShowcaseByCategory('')">All Categories</button>
+      {% for val, label in service_categories or [] %}
+      <button type="button" class="vb-cat-pill" data-cat="{{ val }}" onclick="vbFilterShowcaseByCategory('{{ val|escape }}')">{{ label }}</button>
+      {% endfor %}
+    </div>
+
+    <div id="vb-services-showcase-grid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(250px, 1fr)); gap:1.25rem;">
+      {% for svc in showcase_services %}
+      {% set svc_inc = svc.get_inclusion_items() %}
+      <div class="vb-showcase-card"
+           data-service-id="{{ svc.id }}"
+           data-category="{{ svc.category or '' }}"
+           style="background:#FCFAF7; border:1.5px solid var(--vb-border); border-radius:16px; overflow:hidden; display:flex; flex-direction:column; transition:transform 0.16s, box-shadow 0.16s;">
+        <div style="position:relative; height:180px; background:#edf2ed;">
+          {% if svc.image_url %}
+          <img src="{{ svc.image_url }}" alt="{{ svc.name }}" style="width:100%; height:100%; object-fit:cover; display:block;" onerror="this.onerror=null; this.style.display='none';">
+          {% else %}
+          <div style="height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; color:var(--vb-text-muted); font-weight:700; font-size:0.85rem;">
+            <i class="fa-solid fa-paw" style="font-size:1.6rem; opacity:0.45; color:var(--vb-forest);"></i>
+            <span>{{ svc.category or 'Park Service' }}</span>
+          </div>
+          {% endif %}
+          {% if svc.service_status != 'Active' %}
+          <span style="position:absolute; top:10px; right:10px; background:#fef3c7; color:#92400e; border:1px solid #fde68a; font-size:0.72rem; font-weight:800; padding:3px 9px; border-radius:99px;">
+            Coming Soon
+          </span>
+          {% endif %}
+        </div>
+
+        <div style="padding:1.15rem; display:flex; flex-direction:column; gap:0.65rem; flex:1;">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.5rem; flex-wrap:wrap;">
+            <div style="font-weight:800; color:var(--vb-forest); font-size:1.05rem; line-height:1.3;">{{ svc.name }}</div>
+            {% if svc.category %}
+            <span style="display:inline-block; background:#dcfce7; color:#166534; font-size:0.72rem; font-weight:800; padding:3px 9px; border-radius:99px; white-space:nowrap;">
+              {{ svc.category }}
+            </span>
+            {% endif %}
+          </div>
+
+          {% if svc_inc %}
+          <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:10px; padding:0.65rem 0.8rem; flex:1;">
+            <div style="font-size:0.7rem; color:var(--vb-forest); font-weight:800; text-transform:uppercase; letter-spacing:0.05em; margin-bottom:0.35rem;">
+              <i class="fa-solid fa-clipboard-check" style="margin-right:4px;"></i>Inclusions
+            </div>
+            <ul style="margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:0.28rem;">
+              {% for inc in svc_inc %}
+              <li style="display:flex; align-items:flex-start; gap:0.45rem; color:var(--vb-text-muted); font-size:0.82rem; line-height:1.38;">
+                <i class="fa-solid fa-circle-check" style="color:#16a34a; margin-top:3px; font-size:0.74rem; flex-shrink:0;"></i>
+                <span>{{ inc }}</span>
+              </li>
+              {% endfor %}
+            </ul>
+          </div>
+          {% else %}
+          <div style="color:var(--vb-text-muted); font-size:0.84rem; flex:1;">Standard park experience admission.</div>
+          {% endif %}
+
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; margin-top:0.35rem; padding-top:0.5rem; border-top:1px solid #ece6dc;">
+            <div>
+              <span style="font-weight:800; color:var(--vb-terracotta); font-size:1.12rem;">₱{{ "{:,.2f}".format(svc.price or 0) }}</span>
+              <span style="font-size:0.74rem; color:var(--vb-text-muted); font-weight:600;">/ guest</span>
+            </div>
+            {% if svc.service_status == 'Active' %}
+            <button type="button"
+                    onclick="vbQuickSelectService('{{ svc.id }}')"
+                    style="background:var(--vb-forest); color:#ffffff; border:none; padding:0.5rem 0.95rem; border-radius:10px; font-weight:800; font-size:0.83rem; cursor:pointer; display:inline-flex; align-items:center; gap:0.4rem;">
+              <span>Book</span> <i class="fa-solid fa-arrow-right" style="font-size:0.74rem;"></i>
+            </button>
+            {% else %}
+            <span aria-disabled="true" style="background:#e2e8f0; color:#64748b; padding:0.48rem 0.95rem; border-radius:10px; font-weight:800; font-size:0.82rem; display:inline-flex; align-items:center; cursor:not-allowed;">
+              Coming Soon
+            </span>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+      {% else %}
+      <div id="vb-services-empty" style="grid-column:1 / -1; background:#FCFAF7; border:1.5px dashed var(--vb-border); border-radius:14px; padding:1.75rem; text-align:center; color:var(--vb-text-muted); font-weight:700;">
+        No services available for this park yet.
+      </div>
+      {% endfor %}
+      {% if showcase_services %}
+      <div id="vb-services-filter-empty" style="display:none; grid-column:1 / -1; background:#FCFAF7; border:1.5px dashed var(--vb-border); border-radius:14px; padding:1.75rem; text-align:center; color:var(--vb-text-muted); font-weight:700;">
+        No services found in this category.
+      </div>
+      {% endif %}
+    </div>
+  </section>
+
 </div>
 </section>
+
+<script>
+function vbFilterShowcaseByCategory(cat) {
+  var target = cat || '';
+  document.querySelectorAll('#vb-showcase-category-pills [data-cat]').forEach(function(btn) {
+    btn.classList.toggle('is-selected', (btn.getAttribute('data-cat') || '') === target);
+  });
+  var visibleCount = 0;
+  document.querySelectorAll('#vb-services-showcase-grid .vb-showcase-card').forEach(function(card) {
+    var matches = !target || (card.getAttribute('data-category') || '') === target;
+    card.style.display = matches ? 'flex' : 'none';
+    if (matches) visibleCount++;
+  });
+  var countEl = document.getElementById('vb-services-count-label');
+  if (countEl) {
+    countEl.innerHTML = 'Showing ' + visibleCount + ' service' + (visibleCount !== 1 ? 's' : '') + ' &amp; experience' + (visibleCount !== 1 ? 's' : '') +
+      (target ? ' in <strong>' + target + '</strong>' : '');
+  }
+  var emptyFilterEl = document.getElementById('vb-services-filter-empty');
+  if (emptyFilterEl) {
+    emptyFilterEl.style.display = visibleCount === 0 ? 'block' : 'none';
+  }
+}
+
+function vbQuickSelectService(svcId) {
+  var selectBookingsEl = document.getElementById('vb-select-bookings') || document.getElementById('new-booking');
+  var choiceCard = document.querySelector('.vb-booking-choice-item[data-service-id="' + svcId + '"]');
+  if (choiceCard && choiceCard.getAttribute('data-bundle-excluded') === '1') {
+    if (selectBookingsEl) selectBookingsEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (typeof vbShowCapacityNotice === 'function') {
+      vbShowCapacityNotice('This service is already included in your selected Booking Bundle.');
+    }
+    return;
+  }
+  if (typeof vbFilterExpByCategory === 'function') {
+    vbFilterExpByCategory('');
+  }
+  if (typeof vbSelectExpById === 'function') {
+    vbSelectExpById(svcId);
+  }
+  if (selectBookingsEl) {
+    selectBookingsEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+</script>
 {% endblock %}
 
 {% block extra_js %}
