@@ -53,6 +53,12 @@
                 <h3 class="promotion-card-name">{{ promo_name }}</h3>
                 <div class="promotion-card-meta">
                     <span class="promotion-type">{{ promo_type or 'Zootique deal' }}</span>
+                    {% if promo.booking_target_label is defined and promo.booking_target_label %}
+                    <span class="promotion-type" style="background:#dcfce7;color:#166534;"><i class="fa-solid fa-ticket" style="font-size:0.7rem;margin-right:3px;"></i>{{ promo.booking_target_label }}</span>
+                    {% endif %}
+                    {% if promo.service_target_label is defined and promo.service_target_label %}
+                    <span class="promotion-type" style="background:#e0f2fe;color:#0369a1;"><i class="fa-solid fa-compass" style="font-size:0.7rem;margin-right:3px;"></i>{{ promo.service_target_label }}</span>
+                    {% endif %}
                     <span class="promotion-expiry"><i class="fa-regular fa-calendar"></i><span data-expiry-label>{{ promo_valid_until or 'No expiry' }}</span><span class="promotion-expiry-badge{% if promo_days_left is not none and promo_days_left <= 3 %} visible{% endif %}{% if promo.is_expired|default(false) %} expired{% endif %}" data-expiry-badge>{% if promo.is_expired|default(false) %}Expired{% elif promo_days_left == 0 %}Last day{% elif promo_days_left is not none and promo_days_left <= 3 %}Ends soon{% endif %}</span></span>
                 </div>
                 <div class="promotion-coupon" aria-label="Promo code {{ promo_code }}">

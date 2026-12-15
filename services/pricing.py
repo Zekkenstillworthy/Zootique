@@ -574,6 +574,18 @@ def calculate_booking_price(
                 raise PricingError("Promotion expiry is invalid.") from exc
             if (visit_date or date.today()) > expiry_date:
                 raise PricingError("The selected promotion has expired.")
+        if callable(getattr(promotion, "matches_selection", None)):
+            promo_bundles = [b for b, _ in active_bundles] if structured_mode else ([bundle] if bundle else [])
+            promo_services = (
+                ([s for s, _ in active_items] + [s for s, _ in active_services] if structured_mode else ([service] if service else []))
+                + list(add_ons or [])
+            )
+            ok_target, target_err = promotion.matches_selection(
+                selected_bundles=promo_bundles,
+                selected_services=promo_services,
+            )
+            if not ok_target:
+                raise PricingError(target_err or "The selected promotion does not apply to this selection.")
         p_type = getattr(promotion, "effective_discount_type", promotion.discount_type or "percent")
         p_val = getattr(promotion, "effective_discount_value", float(promotion.discount_value or 0))
         promo_discount = _discount(subtotal, p_type, p_val)

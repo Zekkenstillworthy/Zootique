@@ -42,6 +42,8 @@ from services.service_catalog import (
     SERVICE_STATUSES,
     PROMOTION_CATEGORIES,
     PROMOTION_CATEGORY_VALUES,
+    promotion_target_options,
+    resolve_promotion_targets,
 )
 
 zoo_staff_bp = Blueprint('animal_farm_staff', __name__)
@@ -1032,12 +1034,14 @@ def promotions_management():
             zoo_id=zoo.id,
             country='Philippines',
         ).first()
+    target_opts = promotion_target_options(zoo, edit_promotion=edit_promotion)
     return render_template(
         'animal_farm_admin/promotions.html',
         zoo=zoo,
         promotions=promotions,
         promo_categories=PROMOTION_CATEGORIES,
         edit_promotion=edit_promotion,
+        **target_opts,
     )
 
 
@@ -1056,6 +1060,8 @@ def save_promotion():
     discount = (request.form.get('discount') or '').strip() or None
     valid_until = (request.form.get('valid_until') or '').strip() or None
     promo_type = (request.form.get('promo_type') or '').strip() or None
+    booking_target_raw = request.form.get('booking_target')
+    service_id_raw = request.form.get('service_id')
     image_file = request.files.get('image_file')
 
     if not name or not code:
@@ -1063,6 +1069,15 @@ def save_promotion():
         return redirect(url_for('animal_farm_staff.promotions_management', tab='add'))
     if promo_type and promo_type not in PROMOTION_CATEGORY_VALUES:
         flash('Please select a valid promotion category.', 'error')
+        return redirect(url_for('animal_farm_staff.promotions_management', tab='add'))
+    try:
+        target_bundle_id, target_booking, target_service_id = resolve_promotion_targets(
+            zoo.id,
+            booking_target_raw,
+            service_id_raw,
+        )
+    except ValueError as exc:
+        flash(str(exc), 'error')
         return redirect(url_for('animal_farm_staff.promotions_management', tab='add'))
 
     promotion = None
@@ -1077,6 +1092,9 @@ def save_promotion():
     promotion.discount = discount
     promotion.valid_until = valid_until
     promotion.promo_type = promo_type
+    promotion.bundle_id = target_bundle_id
+    promotion.booking_target = target_booking
+    promotion.service_id = target_service_id
 
     dtype = (request.form.get('discount_type') or 'percent').lower()
     dval = request.form.get('discount_value', type=float)

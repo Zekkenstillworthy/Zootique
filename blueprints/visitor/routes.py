@@ -34,7 +34,12 @@ from services import (
 from services.storage import save_uploaded_image as _save_uploaded_image
 from services.visitor_notifications import ensure_visitor_notifications
 from services.pricing import PricingError, calculate_booking_price, extract_guest_options, guest_limits
-from services.service_catalog import SERVICE_CATEGORIES, SERVICE_CATEGORY_VALUES
+from services.service_catalog import (
+    SERVICE_CATEGORIES,
+    SERVICE_CATEGORY_VALUES,
+    is_booking_pass_service as _is_booking_pass_service,
+    validate_promotion_for_selection,
+)
 from services.tickets import issue_ticket, sign_ticket, qr_data_uri
 from services.loyalty import get_settings, points_discount, record_transaction
 from services.cancellation import cancel_visitor_booking
@@ -675,17 +680,6 @@ def animal_detail(animal_id: int):
 
     abort(404)
 
-def _is_booking_pass_service(svc: Service) -> bool:
-    """Return True when a service represents an admission/pass/package booking option."""
-    if not svc:
-        return False
-    haystack = f"{svc.name or ''} {svc.category or ''}".lower()
-    return any(
-        token in haystack
-        for token in ("pass", "admission", "booking", "ticket", "entrance", "tour", "promo")
-    )
-
-
 def _parse_structured_booking_selection(mapping, selected_zoo_id: int | None):
     """Parse multi-bundle, per-booking, and per-service guest quantities, or fall back to legacy service_id/guests."""
     raw_items_json = (mapping.get("booking_items") or "").strip()
@@ -1010,25 +1004,32 @@ def my_bookings():
                     )
                     return redirect(url_for("visitor.my_bookings"))
 
-        promotion_code = (request.form.get("promotion_code") or request.form.get("promotion_code_select") or "").strip().upper()
-        promotion = (
-            Promotion.query.filter_by(code=promotion_code, zoo_id=target_zoo_id).first()
-            if promotion_code else None
-        )
-        if (
-            promotion
-            and promotion.promo_type
-            and promotion.promo_type != "Valid For All"
-            and not any(s.category == promotion.promo_type for s in (involved_services or [service]))
-        ):
-            flash("This promotion is only valid for services in the same category.", "error")
-            return redirect(url_for("visitor.my_bookings"))
         add_ons = Service.query.filter(
             Service.id.in_(add_on_ids),
             Service.zoo_id == target_zoo_id,
         ).all() if add_on_ids else []
         if any(add_on.service_status != "Active" for add_on in add_ons):
             flash("Coming Soon services cannot be added to a booking.", "error")
+            return redirect(url_for("visitor.my_bookings"))
+
+        promotion_code = (request.form.get("promotion_code") or request.form.get("promotion_code_select") or "").strip().upper()
+        promotion = (
+            Promotion.query.filter_by(code=promotion_code, zoo_id=target_zoo_id).first()
+            if promotion_code else None
+        )
+        promo_bundles = (
+            [b for b, _ in bundle_items]
+            if structured and bundle_items
+            else ([bundle] if bundle else [])
+        )
+        promo_services = (involved_services or [service]) + list(add_ons or [])
+        ok_promo, promo_err = validate_promotion_for_selection(
+            promotion,
+            bundles=promo_bundles,
+            services=promo_services,
+        )
+        if not ok_promo:
+            flash(promo_err or "This promotion cannot be applied to the selected items.", "error")
             return redirect(url_for("visitor.my_bookings"))
         if bundle_items:
             for b_obj, _ in bundle_items:
@@ -1319,18 +1320,30 @@ def my_bookings():
 
     # URL parameters for pre-selection
     selected_service_id = request.args.get("service_id", type=int)
+    selected_bundle_id = request.args.get("bundle_id", type=int)
     selected_promo_code = (request.args.get("promo") or request.args.get("code") or request.args.get("promotion_code") or "").strip().upper()
     selected_promotion = next(
         (promotion for promotion in promotions if promotion.code == selected_promo_code),
         None,
     )
-    if selected_promotion and selected_promotion.promo_type and selected_promotion.promo_type != "Valid For All":
-        services = [
-            service for service in services
-            if service.category == selected_promotion.promo_type
-        ]
-        add_on_services = services
-        availability_service = services[0] if services else None
+    if selected_promotion:
+        if selected_promotion.has_booking_or_service_target:
+            if selected_promotion.bundle_id and not selected_bundle_id:
+                selected_bundle_id = selected_promotion.bundle_id
+            raw_bt = selected_promotion.booking_target_value
+            if raw_bt.startswith("booking_svc:") and not selected_service_id:
+                sid_part = raw_bt.split(":", 1)[1].strip()
+                if sid_part.isdigit():
+                    selected_service_id = int(sid_part)
+            if selected_promotion.service_id and not selected_service_id:
+                selected_service_id = selected_promotion.service_id
+        elif selected_promotion.promo_type and selected_promotion.promo_type != "Valid For All":
+            services = [
+                service for service in services
+                if service.category == selected_promotion.promo_type
+            ]
+            add_on_services = services
+            availability_service = services[0] if services else None
     selected_event_id = request.args.get("event_id", type=int)
     selected_event_name = (request.args.get("event") or request.args.get("event_name") or "").strip()
     selected_event_time = (request.args.get("event_time") or request.args.get("time") or "").strip()
@@ -1366,6 +1379,8 @@ def my_bookings():
     raw_tab = (request.args.get("tab") or "").strip().lower()
     if raw_tab in {"bundle", "bookings", "services"}:
         active_select_tab = raw_tab
+    elif selected_bundle_id:
+        active_select_tab = "bundle"
     elif selected_service_id:
         active_select_tab = "bookings" if selected_service_id in booking_service_ids else "services"
     elif bundles:
@@ -1403,6 +1418,7 @@ def my_bookings():
         availability_closing_time=closing_disp,
         availability_closure_days=availability_closure_days,
         selected_service_id=selected_service_id,
+        selected_bundle_id=selected_bundle_id,
         selected_promo_code=selected_promo_code,
         selected_event_name=selected_event_name,
         selected_event_time=selected_event_time,
@@ -1567,15 +1583,21 @@ def booking_quote():
         Promotion.query.filter_by(code=promotion_code, zoo_id=service.zoo_id).first()
         if promotion_code else None
     )
-    if (
-        promotion
-        and promotion.promo_type
-        and promotion.promo_type != "Valid For All"
-        and not any(s.category == promotion.promo_type for s in (involved_services or [service]))
-    ):
+    promo_bundles = (
+        [b for b, _ in bundle_items]
+        if structured and bundle_items
+        else ([bundle] if bundle else [])
+    )
+    promo_services = (involved_services or [service]) + list(add_ons or [])
+    ok_promo, promo_err = validate_promotion_for_selection(
+        promotion,
+        bundles=promo_bundles,
+        services=promo_services,
+    )
+    if not ok_promo:
         return jsonify({
             "success": False,
-            "error": "This promotion is only valid for services in the same category.",
+            "error": promo_err or "This promotion cannot be applied to the selected items.",
         }), 422
     try:
         raw_date = (request.args.get("date") or "").strip()

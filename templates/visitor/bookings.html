@@ -2432,7 +2432,17 @@
               <select id="new_promotion" name="promotion_code_select" class="vb-select-control" style="font-size:0.82rem;padding:0.35rem 0.6rem;height:auto;flex:1;">
                 <option value="" {% if not selected_promo_code %}selected{% endif %}>Or browse active deals…</option>
                 {% for promotion in promotions or [] %}
-                <option value="{{ promotion.code }}" data-category="{{ promotion.promo_type or '' }}" {% if selected_promo_code == promotion.code %}selected{% endif %} data-discount-type="{{ promotion.discount_type or 'percent' }}" data-discount-value="{{ promotion.discount_value or 0 }}">{{ promotion.code }} — {{ promotion.name }}{% if promotion.discount_value %} ({{ promotion.discount_value }}{% if promotion.discount_type == 'percent' %}%{% else %} PHP{% endif %} off){% endif %}</option>
+                {% set p_bt_lbl = promotion.booking_target_label %}
+                {% set p_sv_lbl = promotion.service_target_label %}
+                <option value="{{ promotion.code }}"
+                        data-category="{{ promotion.promo_type or '' }}"
+                        data-booking-target="{{ promotion.booking_target_value or '' }}"
+                        data-booking-label="{{ p_bt_lbl or '' }}"
+                        data-service-id="{{ promotion.service_id or '' }}"
+                        data-service-name="{{ p_sv_lbl or '' }}"
+                        {% if selected_promo_code == promotion.code %}selected{% endif %}
+                        data-discount-type="{{ promotion.discount_type or 'percent' }}"
+                        data-discount-value="{{ promotion.discount_value or 0 }}">{{ promotion.code }} — {{ promotion.name }}{% if promotion.discount_value %} ({{ promotion.discount_value }}{% if promotion.discount_type == 'percent' %}%{% else %} PHP{% endif %} off){% endif %}{% if p_bt_lbl or p_sv_lbl %} [{{ [p_bt_lbl, p_sv_lbl]|select|join(' / ') }}]{% endif %}</option>
                 {% endfor %}
               </select>
             </div>
@@ -2807,10 +2817,31 @@
         } else {
           totalEl.textContent = Number(quote.total).toLocaleString('en-PH', {minimumFractionDigits: 2, maximumFractionDigits: 2});
         }
-
+        var okPromoMsg = document.getElementById('promo-status-msg');
+        var okPromoText = document.getElementById('promo-status-text');
+        if (activePromo && activePromo.trim() && okPromoMsg && okPromoText) {
+          okPromoMsg.style.display = 'flex';
+          okPromoMsg.style.background = '#DCFCE7';
+          okPromoMsg.style.color = '#166534';
+          okPromoMsg.style.border = '1px solid #BBF7D0';
+          okPromoText.innerHTML = '<i class="fa-solid fa-circle-check" style="margin-right:6px;"></i>Code <strong></strong> applied';
+          var strongNode = okPromoText.querySelector('strong');
+          if (strongNode) strongNode.textContent = activePromo.trim().toUpperCase();
+        }
       })
-      .catch(function() {
+      .catch(function(err) {
         priceSummaryEl.style.display = 'none';
+        var promoMsgEl = document.getElementById('promo-status-msg');
+        var promoTextEl = document.getElementById('promo-status-text');
+        if (activePromo && activePromo.trim() && err && err.message && promoMsgEl && promoTextEl) {
+          promoMsgEl.style.display = 'flex';
+          promoMsgEl.style.background = '#FEF2F2';
+          promoMsgEl.style.color = '#B91C1C';
+          promoMsgEl.style.border = '1px solid #FECACA';
+          promoTextEl.innerHTML = '<i class="fa-solid fa-triangle-exclamation" style="margin-right:6px;"></i><span></span>';
+          var spanNode = promoTextEl.querySelector('span');
+          if (spanNode) spanNode.textContent = err.message;
+        }
       });
     return;
   }
@@ -3216,7 +3247,8 @@
     function filterServicesByPromotion() {
       if (!serviceSelect || !promoSelect) return;
       var selectedPromo = promoSelect.options[promoSelect.selectedIndex];
-      var category = selectedPromo ? (selectedPromo.getAttribute('data-category') || '') : '';
+      var hasExplicitTarget = !!(selectedPromo && ((selectedPromo.getAttribute('data-booking-target') || '') || (selectedPromo.getAttribute('data-service-id') || '')));
+      var category = (!hasExplicitTarget && selectedPromo) ? (selectedPromo.getAttribute('data-category') || '') : '';
       Array.prototype.forEach.call(serviceSelect.options, function(option, index) {
         if (index === 0) return;
         var matches = !category || (option.getAttribute('data-category') || '') === category;
@@ -3227,7 +3259,18 @@
           selectedServiceId = null;
         }
       });
-      if (category && promoStatusText && promoStatusMsg) {
+      if (hasExplicitTarget && promoStatusText && promoStatusMsg) {
+        var bLbl = selectedPromo.getAttribute('data-booking-label') || '';
+        var sLbl = selectedPromo.getAttribute('data-service-name') || '';
+        var targetSummary = [bLbl, sLbl].filter(Boolean).join(' or ');
+        if (targetSummary) {
+          promoStatusMsg.style.display = 'flex';
+          promoStatusMsg.style.background = '#DCFCE7';
+          promoStatusMsg.style.color = '#166534';
+          promoStatusMsg.style.border = '1px solid #BBF7D0';
+          promoStatusText.innerHTML = '<i class="fa-solid fa-circle-check" style="margin-right:6px;"></i>Code <strong>' + selectedPromo.value + '</strong> applies to <strong>' + targetSummary + '</strong>';
+        }
+      } else if (category && category !== 'Valid For All' && promoStatusText && promoStatusMsg) {
         promoStatusMsg.style.display = 'flex';
         promoStatusMsg.style.background = '#FEF3C7';
         promoStatusMsg.style.color = '#92400E';
@@ -3456,8 +3499,12 @@
       eventBanner.style.display = 'flex';
     }
 
-    // 3. Process Bundle parameter (?bundle_id=X or multiple)
+    // 3. Process Bundle parameter (?bundle_id=X or multiple or promo-linked bundle)
     var urlBundleIds = urlParams.getAll('bundle_id').concat(urlParams.getAll('bundle')).filter(Boolean);
+    var serverBundleId = {{ (selected_bundle_id or '')|tojson }};
+    if (serverBundleId && urlBundleIds.indexOf(String(serverBundleId)) === -1) {
+      urlBundleIds.push(String(serverBundleId));
+    }
     urlBundleIds.forEach(function(bid) {
       var bundleCard = document.querySelector('.vb-bundle-item[data-bundle-id="' + bid + '"]');
       if (bundleCard) {

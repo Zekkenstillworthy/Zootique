@@ -34,6 +34,16 @@
                 <div class="promotion-detail-kicker">{{ zoo.name }}{% if promotion.promo_type %} <span aria-hidden="true">·</span> {{ promotion.promo_type }}{% endif %}</div>
                 <h1>{{ promotion.name }}</h1>
                 <div class="promotion-detail-discount">{{ promotion.discount or 'Special offer' }}</div>
+                {% if promotion.booking_target_label or promotion.service_target_label %}
+                <div style="display:flex;flex-wrap:wrap;gap:0.45rem;margin-bottom:0.75rem;">
+                    {% if promotion.booking_target_label %}
+                    <span style="display:inline-flex;align-items:center;gap:5px;background:#dcfce7;color:#166534;font-size:0.8rem;font-weight:700;padding:4px 10px;border-radius:99px;"><i class="fa-solid fa-ticket"></i> {{ promotion.booking_target_label }}</span>
+                    {% endif %}
+                    {% if promotion.service_target_label %}
+                    <span style="display:inline-flex;align-items:center;gap:5px;background:#e0f2fe;color:#0369a1;font-size:0.8rem;font-weight:700;padding:4px 10px;border-radius:99px;"><i class="fa-solid fa-compass"></i> {{ promotion.service_target_label }}</span>
+                    {% endif %}
+                </div>
+                {% endif %}
                 <div class="promotion-detail-meta"><i class="fa-regular fa-calendar"></i> <span data-expiry-label>{{ promotion.valid_until or 'No expiry' }}</span><span class="promotion-expiry-badge{% if is_expired %} visible expired{% elif days_left is not none and days_left <= 3 %} visible{% endif %}" data-expiry-badge>{% if is_expired %}Expired{% elif days_left == 0 %}Last day{% elif days_left is not none and days_left <= 3 %}Ends soon{% endif %}</span></div>
                 <p class="promotion-detail-copy">Use promo code</p>
                 <div class="promotion-coupon" aria-label="Promo code {{ promotion.code }}">

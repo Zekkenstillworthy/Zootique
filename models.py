@@ -531,6 +531,9 @@ class Promotion(db.Model):
     name = db.Column(db.String(100), nullable=False)
     code = db.Column(db.String(50), unique=True, nullable=False)
     promo_type = db.Column(db.String(50), nullable=True)  # Family|Group Tour|Student|Senior|Seasonal
+    bundle_id = db.Column(db.Integer, db.ForeignKey('booking_bundles.id', ondelete='SET NULL'), nullable=True)
+    booking_target = db.Column(db.String(160), nullable=True)  # bundle:<id> | booking_svc:<id> | booking:<label>
+    service_id = db.Column(db.Integer, db.ForeignKey('services.id', ondelete='SET NULL'), nullable=True)
     country = db.Column(db.String(60), nullable=True, default='Philippines')
     discount = db.Column(db.String(20))
     discount_value = db.Column(db.Float, nullable=True, default=0.0)
@@ -539,6 +542,160 @@ class Promotion(db.Model):
     image_url = db.Column(db.String(500), nullable=True)
 
     zoo = db.relationship('Zoo', lazy=True)
+    bundle = db.relationship('BookingBundle', lazy=True)
+    service = db.relationship('Service', lazy=True)
+
+    @property
+    def booking_target_value(self) -> str:
+        raw = (self.booking_target or '').strip()
+        if raw:
+            return raw
+        if self.bundle_id:
+            return f'bundle:{self.bundle_id}'
+        return ''
+
+    @property
+    def booking_target_label(self) -> str | None:
+        raw = self.booking_target_value
+        if not raw:
+            return None
+        if raw.startswith('bundle:'):
+            if self.bundle:
+                return f'Bundle: {self.bundle.name}'
+            bid = raw.split(':', 1)[1].strip()
+            if bid.isdigit():
+                try:
+                    b_obj = db.session.get(BookingBundle, int(bid))
+                    if b_obj:
+                        return f'Bundle: {b_obj.name}'
+                except Exception:
+                    pass
+            return 'Selected Bundle'
+        if raw.startswith('booking_svc:'):
+            sid = raw.split(':', 1)[1].strip()
+            if sid.isdigit():
+                try:
+                    svc = db.session.get(Service, int(sid))
+                    if svc:
+                        return svc.name
+                except Exception:
+                    pass
+            return 'Selected Booking'
+        if raw.startswith('booking:'):
+            return raw.split(':', 1)[1].strip() or None
+        return raw
+
+    @property
+    def service_target_label(self) -> str | None:
+        if self.service:
+            return self.service.name
+        if self.service_id:
+            try:
+                svc = db.session.get(Service, int(self.service_id))
+                if svc:
+                    return svc.name
+            except Exception:
+                pass
+        return None
+
+    @property
+    def has_booking_or_service_target(self) -> bool:
+        return bool(self.bundle_id or (self.booking_target or '').strip() or self.service_id)
+
+    @staticmethod
+    def _booking_label_matches_service(label: str, svc: 'Service') -> bool:
+        inc = (label or '').strip().lower()
+        if not inc or not svc:
+            return False
+        svc_name = (getattr(svc, 'name', None) or '').lower()
+        svc_cat = (getattr(svc, 'category', None) or '').lower()
+        if inc in svc_name or svc_name in inc:
+            return True
+        if 'adult' in inc and 'adult' in svc_name:
+            return True
+        if ('kid' in inc or 'child' in inc) and ('kid' in svc_name or 'child' in svc_name):
+            return True
+        if ('pwd' in inc or 'senior' in inc) and ('pwd' in svc_name or 'senior' in svc_name):
+            return True
+        if 'tour' in inc and ('tour' in svc_name or 'tour' in svc_cat):
+            return True
+        if 'vip' in inc and ('vip' in svc_name or 'special' in svc_cat):
+            return True
+        if ('admission' in inc or 'entrance' in inc) and any(
+            tok in svc_name for tok in ('admission', 'entrance', 'pass')
+        ):
+            return True
+        if inc.startswith('event:'):
+            ev_name = inc.split(':', 1)[1].strip()
+            if ev_name and ev_name in svc_name:
+                return True
+        return False
+
+    def matches_selection(
+        self,
+        *,
+        selected_bundles: list['BookingBundle'] | None = None,
+        selected_services: list['Service'] | None = None,
+    ) -> tuple[bool, str | None]:
+        raw_booking = self.booking_target_value
+        target_service_id = int(self.service_id) if self.service_id else None
+        if not raw_booking and not target_service_id:
+            return True, None
+
+        bundles = [b for b in (selected_bundles or []) if b is not None]
+        services = [s for s in (selected_services or []) if s is not None]
+        selected_bundle_ids = {int(b.id) for b in bundles if getattr(b, 'id', None)}
+        selected_service_ids = {int(s.id) for s in services if getattr(s, 'id', None)}
+        bundle_covered_svc_ids: set[int] = set()
+        for b in bundles:
+            if callable(getattr(b, 'get_service_id_list', None)):
+                bundle_covered_svc_ids.update(int(x) for x in b.get_service_id_list())
+            elif getattr(b, 'service_id', None):
+                bundle_covered_svc_ids.add(int(b.service_id))
+
+        booking_ok = False
+        if raw_booking:
+            if raw_booking.startswith('bundle:'):
+                bid_str = raw_booking.split(':', 1)[1].strip()
+                if bid_str.isdigit():
+                    booking_ok = int(bid_str) in selected_bundle_ids
+            elif raw_booking.startswith('booking_svc:'):
+                sid_str = raw_booking.split(':', 1)[1].strip()
+                if sid_str.isdigit():
+                    sid_int = int(sid_str)
+                    booking_ok = sid_int in selected_service_ids or sid_int in bundle_covered_svc_ids
+            elif raw_booking.startswith('booking:'):
+                label = raw_booking.split(':', 1)[1].strip()
+                label_l = label.lower()
+                for b in bundles:
+                    if callable(getattr(b, 'get_booking_inclusion_list', None)):
+                        if any(label_l == inc.lower() or label_l in inc.lower() for inc in b.get_booking_inclusion_list()):
+                            booking_ok = True
+                            break
+                if not booking_ok:
+                    booking_ok = any(self._booking_label_matches_service(label, svc) for svc in services)
+
+        service_ok = False
+        if target_service_id:
+            service_ok = target_service_id in selected_service_ids or target_service_id in bundle_covered_svc_ids
+
+        if raw_booking and target_service_id:
+            if booking_ok or service_ok:
+                return True, None
+            b_lbl = self.booking_target_label or 'the required booking'
+            s_lbl = self.service_target_label or 'the required service'
+            return False, f"This promotion is only valid for {b_lbl} or {s_lbl}."
+        if raw_booking:
+            if booking_ok:
+                return True, None
+            b_lbl = self.booking_target_label or 'the selected booking'
+            return False, f"This promotion is only valid for {b_lbl}."
+        if target_service_id:
+            if service_ok:
+                return True, None
+            s_lbl = self.service_target_label or 'the selected service'
+            return False, f"This promotion is only valid for service '{s_lbl}'."
+        return True, None
 
     @property
     def effective_discount_value(self):

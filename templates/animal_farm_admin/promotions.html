@@ -71,6 +71,46 @@
                             <span class="zf-error" id="promo_code_error"><i class="fa-solid fa-triangle-exclamation"></i> Promo code is required.</span>
                         </div>
 
+                        {% set selected_booking_target = edit_promotion.booking_target_value if edit_promotion else '' %}
+                        <div class="zf-field">
+                            <label class="zf-label" for="promo_booking_target">Booking</label>
+                            <select id="promo_booking_target" name="booking_target" class="zf-control">
+                                <option value="">All Bookings</option>
+                                {% if promo_bundles %}
+                                <optgroup label="Booking Bundles">
+                                    {% for bundle in promo_bundles %}
+                                    {% set b_val = 'bundle:' ~ bundle.id %}
+                                    <option value="{{ b_val }}" {% if selected_booking_target == b_val %}selected{% endif %}>{{ bundle.name }}</option>
+                                    {% endfor %}
+                                </optgroup>
+                                {% endif %}
+                                {% if promo_booking_services or promo_booking_labels %}
+                                <optgroup label="Bookings &amp; Passes">
+                                    {% for svc in promo_booking_services or [] %}
+                                    {% set bs_val = 'booking_svc:' ~ svc.id %}
+                                    <option value="{{ bs_val }}" {% if selected_booking_target == bs_val %}selected{% endif %}>{{ svc.name }}</option>
+                                    {% endfor %}
+                                    {% for lbl in promo_booking_labels or [] %}
+                                    {% set bl_val = 'booking:' ~ lbl %}
+                                    <option value="{{ bl_val }}" {% if selected_booking_target == bl_val %}selected{% endif %}>{{ lbl }}</option>
+                                    {% endfor %}
+                                </optgroup>
+                                {% endif %}
+                            </select>
+                            <span class="zf-hint">Select a Booking Bundle or booking pass (optional)</span>
+                        </div>
+
+                        <div class="zf-field">
+                            <label class="zf-label" for="promo_service_id">Services</label>
+                            <select id="promo_service_id" name="service_id" class="zf-control">
+                                <option value="">All Services</option>
+                                {% for svc in promo_services or [] %}
+                                <option value="{{ svc.id }}" {% if edit_promotion and edit_promotion.service_id == svc.id %}selected{% endif %}>{{ svc.name }}{% if svc.category %} ({{ svc.category }}){% endif %}</option>
+                                {% endfor %}
+                            </select>
+                            <span class="zf-hint">Select a specific park service (optional)</span>
+                        </div>
+
                         <div class="zf-field">
                             <label class="zf-label" for="promo_discount">Discount Value</label>
                             <input type="text" id="promo_discount" name="discount" class="zf-control" value="{{ edit_promotion.discount if edit_promotion else '' }}" placeholder="e.g., 20% or ₱150 OFF" autocomplete="off">
@@ -140,6 +180,7 @@
                             <th style="width:72px; padding-left:16px;">Banner</th>
                             <th>Name</th>
                             <th>Category</th>
+                            <th>Booking &amp; Services</th>
                             <th>Code</th>
                             <th>Discount</th>
                             <th>Valid Until</th>
@@ -166,6 +207,22 @@
                                         <span class="badge badge-neutral">{{ p.promo_type }}</span>
                                     {% else %}
                                         <span style="color:var(--text-muted);">-</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    {% set b_lbl = p.booking_target_label %}
+                                    {% set s_lbl = p.service_target_label %}
+                                    {% if b_lbl or s_lbl %}
+                                        <div style="display:flex; flex-wrap:wrap; gap:4px;">
+                                            {% if b_lbl %}
+                                            <span class="badge" style="background:#dcfce7; color:#166534;"><i class="fa-solid fa-ticket" style="font-size:10px; margin-right:3px;"></i>{{ b_lbl }}</span>
+                                            {% endif %}
+                                            {% if s_lbl %}
+                                            <span class="badge" style="background:#e0f2fe; color:#0369a1;"><i class="fa-solid fa-compass" style="font-size:10px; margin-right:3px;"></i>{{ s_lbl }}</span>
+                                            {% endif %}
+                                        </div>
+                                    {% else %}
+                                        <span style="color:var(--text-muted); font-size:12px;">All Bookings &amp; Services</span>
                                     {% endif %}
                                 </td>
                                 <td>
@@ -202,7 +259,7 @@
                             </tr>
                         {% else %}
                             <tr>
-                                <td colspan="7">
+                                <td colspan="8">
                                     <div class="zf-empty-state">
                                         <i class="fa-solid fa-ticket zf-empty-icon"></i>
                                         <div class="zf-empty-title">No Promotions Found</div>
@@ -291,12 +348,16 @@
         });
     }
 
-    function fillPromoForm(id, name, promoType, code, discount, validUntil, imageUrl) {
+    function fillPromoForm(id, name, promoType, code, discount, validUntil, imageUrl, bookingTarget, serviceId) {
         if (!promoForm) return;
         document.getElementById('promo_id').value = id;
         document.getElementById('promo_name').value = name || '';
         document.getElementById('promo_type').value = promoType || '';
         document.getElementById('promo_code').value = code || '';
+        const btEl = document.getElementById('promo_booking_target');
+        if (btEl) btEl.value = bookingTarget || '';
+        const svcEl = document.getElementById('promo_service_id');
+        if (svcEl) svcEl.value = serviceId || '';
         document.getElementById('promo_discount').value = discount || '';
         document.getElementById('promo_valid_until').value = validUntil || '';
 

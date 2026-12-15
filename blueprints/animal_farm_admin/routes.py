@@ -59,6 +59,8 @@ from services.service_catalog import (
     SERVICE_CATEGORIES,
     SERVICE_CATEGORY_VALUES,
     SERVICE_STATUSES,
+    promotion_target_options,
+    resolve_promotion_targets,
 )
 from services.booking_reporting import (
     REPORT_RANGES,
@@ -1637,12 +1639,14 @@ def promotions_management():
             zoo_id=zoo.id,
             country='Philippines',
         ).first()
+    target_opts = promotion_target_options(zoo, edit_promotion=edit_promotion)
     return render_template(
         'animal_farm_admin/promotions.html',
         zoo=zoo,
         promotions=promotions,
         promo_categories=PROMOTION_CATEGORIES,
         edit_promotion=edit_promotion,
+        **target_opts,
     )
 
 
@@ -1661,6 +1665,8 @@ def save_promotion():
     discount = (request.form.get('discount') or '').strip() or None
     valid_until = (request.form.get('valid_until') or '').strip() or None
     promo_type = (request.form.get('promo_type') or '').strip() or None
+    booking_target_raw = request.form.get('booking_target')
+    service_id_raw = request.form.get('service_id')
     image_file = request.files.get('image_file')
 
     if not name or not code:
@@ -1668,6 +1674,15 @@ def save_promotion():
         return redirect(url_for('animal_farm_admin.promotions_management', tab='add'))
     if promo_type and promo_type not in PROMOTION_CATEGORY_VALUES:
         flash('Please select a valid promotion category.', 'error')
+        return redirect(url_for('animal_farm_admin.promotions_management', tab='add'))
+    try:
+        target_bundle_id, target_booking, target_service_id = resolve_promotion_targets(
+            zoo.id,
+            booking_target_raw,
+            service_id_raw,
+        )
+    except ValueError as exc:
+        flash(str(exc), 'error')
         return redirect(url_for('animal_farm_admin.promotions_management', tab='add'))
 
     promotion = None
@@ -1682,6 +1697,9 @@ def save_promotion():
     promotion.discount = discount
     promotion.valid_until = valid_until
     promotion.promo_type = promo_type
+    promotion.bundle_id = target_bundle_id
+    promotion.booking_target = target_booking
+    promotion.service_id = target_service_id
 
     # Automatically derive discount_type and discount_value
     import re
