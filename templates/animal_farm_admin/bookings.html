@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "components/_booking_inclusions.html" import render_booking_inclusions_cell %}
 
 {% block title %}Booking Management | Animal Farm Admin{% endblock %}
 {% block page_title %}Booking Management{% endblock %}
@@ -48,6 +49,7 @@
             <th>Service</th>
             <th>Schedule</th>
             <th>Guests</th>
+            <th>Inclusions</th>
             <th>Amount</th>
             <th>Status</th>
             <th style="width:140px; text-align:right; padding-right:16px;">Actions</th>
@@ -55,6 +57,7 @@
         </thead>
         <tbody>
           {% for b in bookings %}
+          {% set inc_summary = b.get_inclusions_summary() %}
           <tr>
             <td style="padding-left:16px;">
               {% set bimg = (b.image_url or (b.service.image_url if b.service else None)) %}
@@ -74,7 +77,27 @@
               <div style="font-size:13px; font-weight:600; color:var(--text);">{{ b.date }}</div>
               {% if b.time %}<div style="font-size:12px; color:var(--text-muted);">{{ b.time }}</div>{% endif %}
             </td>
-            <td><span class="badge badge-neutral">{{ b.guests or 1 }} Guest(s)</span></td>
+            <td>
+              <div><span class="badge badge-neutral">{{ b.guests or 1 }} Guest(s)</span></div>
+              {% if inc_summary.pwd_senior %}
+              <div style="margin-top:4px;">
+                <span style="display:inline-flex; align-items:center; gap:4px; background:#dcfce7; color:#166534; font-size:11px; font-weight:700; padding:2px 7px; border-radius:99px;">
+                  <i class="fa-solid fa-wheelchair" style="font-size:9px;"></i>
+                  {{ inc_summary.pwd_senior.legacy_chip }}
+                </span>
+              </div>
+              {% endif %}
+              {% if inc_summary.kids %}
+              <div style="margin-top:4px; display:flex; flex-wrap:wrap; gap:3px;">
+                {% for k in inc_summary.kids %}
+                <span style="display:inline-flex; align-items:center; gap:3px; background:#fef3c7; color:#92400e; font-size:10px; font-weight:700; padding:2px 6px; border-radius:99px;">
+                  {{ k.legacy_chip }}
+                </span>
+                {% endfor %}
+              </div>
+              {% endif %}
+            </td>
+            <td>{{ render_booking_inclusions_cell(b) }}</td>
             <td style="font-weight:700; color:var(--text);">₱{{ '%.2f'|format(b.amount or 0) }}</td>
             <td>
               {% set b_status = b.derived_status %}

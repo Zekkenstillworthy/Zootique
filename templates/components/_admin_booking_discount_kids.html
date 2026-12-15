@@ -56,6 +56,7 @@
         <span><strong>3–4 ft (91–122 cm):</strong> 50% Kid Rate</span>
         <span><strong>Over 4 ft:</strong> Regular Rate</span>
       </div>
+      <div id="{{ prefix }}GuestCapacityNote" style="display:none; margin-top:8px; padding:8px 10px; border-radius:8px; background:#fffbeb; border:1px solid #fcd34d; color:#92400e; font-size:12px; font-weight:600;"></div>
       <div class="zf-field" style="margin-top:10px; max-width:220px;">
         <label class="sa-modal-label zf-label" for="{{ prefix }}KidsCount">Number of Kids</label>
         <input type="number" id="{{ prefix }}KidsCount" name="kids_count" class="zf-control" min="0" value="0">
@@ -191,15 +192,18 @@
     }
     var tierLabel = 'Enter age & height';
     var discountPct = 0;
+    var agePrefix = Number.isFinite(age) ? ('Age ' + (Number.isInteger(age) ? String(age) : String(age)) + ' • ') : '';
     if (Number.isFinite(hFt)) {
+      var ftText = Number.isInteger(hFt) ? String(hFt) : hFt.toFixed(2).replace(/\.?0+$/, '');
+      var cmText = Number.isInteger(hCm) ? String(hCm) : hCm.toFixed(1).replace(/\.0$/, '');
       if (hFt < 3.0) {
-        tierLabel = hFt.toFixed(2) + ' ft (' + hCm.toFixed(1) + ' cm) • Free Entry (100% off)';
+        tierLabel = agePrefix + ftText + ' ft (' + cmText + ' cm) • Free Entry (100% off)';
         discountPct = 100;
       } else if (hFt <= 4.0) {
-        tierLabel = hFt.toFixed(2) + ' ft (' + hCm.toFixed(1) + ' cm) • Kids Rate (50% off)';
+        tierLabel = agePrefix + ftText + ' ft (' + cmText + ' cm) • Kids Rate (50% off)';
         discountPct = 50;
       } else {
-        tierLabel = hFt.toFixed(2) + ' ft (' + hCm.toFixed(1) + ' cm) • Regular Rate';
+        tierLabel = agePrefix + ftText + ' ft (' + cmText + ' cm) • Regular Rate';
         discountPct = 0;
       }
     } else if (Number.isFinite(age)) {
@@ -236,6 +240,7 @@
     var kidsCountInput = document.getElementById(p + 'KidsCount');
     var kidsRowsContainer = document.getElementById(p + 'KidsRows');
     var kidsBadge = document.getElementById(p + 'KidsBadge');
+    var guestCapacityNote = document.getElementById(p + 'GuestCapacityNote');
 
     var previewBox = document.getElementById(p + 'PricingPreview');
     var previewSummary = document.getElementById(p + 'PricingSummaryText');
@@ -324,8 +329,10 @@
 
     function enforceCounts() {
       var guests = getGuests();
-      var pwdCount = pwdChk && pwdChk.checked ? Math.max(0, parseInt((pwdCountInput && pwdCountInput.value) || '0', 10) || 0) : 0;
-      var kidsCount = kidsChk && kidsChk.checked ? Math.max(0, parseInt((kidsCountInput && kidsCountInput.value) || '0', 10) || 0) : 0;
+      var rawPwd = pwdChk && pwdChk.checked ? Math.max(0, parseInt((pwdCountInput && pwdCountInput.value) || '0', 10) || 0) : 0;
+      var rawKids = kidsChk && kidsChk.checked ? Math.max(0, parseInt((kidsCountInput && kidsCountInput.value) || '0', 10) || 0) : 0;
+      var pwdCount = rawPwd;
+      var kidsCount = rawKids;
 
       if (pwdCount > guests) pwdCount = guests;
       if (pwdCount + kidsCount > guests) {
@@ -338,6 +345,19 @@
       if (kidsCountInput) {
         kidsCountInput.max = Math.max(0, guests - pwdCount);
         kidsCountInput.value = String(kidsCount);
+      }
+      if (guestCapacityNote) {
+        var remainingForKids = Math.max(0, guests - pwdCount);
+        if (kidsChk && kidsChk.checked && remainingForKids === 0) {
+          guestCapacityNote.style.display = 'block';
+          guestCapacityNote.textContent = 'Total Guests is ' + guests + ' (' + pwdCount + ' PWD/Senior already counted). Increase Number of Guests above to add kids.';
+        } else if (kidsChk && kidsChk.checked && (rawKids > kidsCount || rawPwd > pwdCount)) {
+          guestCapacityNote.style.display = 'block';
+          guestCapacityNote.textContent = 'PWD/Senior + Kids cannot exceed Number of Guests (' + guests + '). Remaining guest slots for kids: ' + remainingForKids + '.';
+        } else {
+          guestCapacityNote.style.display = 'none';
+          guestCapacityNote.textContent = '';
+        }
       }
       if (kidsRowsContainer && kidsRowsContainer.children.length !== kidsCount) {
         renderKidRows(kidsCount);

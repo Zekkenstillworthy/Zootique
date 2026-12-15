@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "components/_booking_inclusions.html" import render_booking_inclusions_block %}
 
 {% block title %}Booking Confirmed — {{ booking.id }} | Zootique{% endblock %}
 
@@ -450,6 +451,8 @@
           ₱{{ "{:,.2f}".format(payment.amount if payment else (booking.amount or 0)) }}
         </span>
       </div>
+
+      {{ render_booking_inclusions_block(booking, compact=true) }}
     </div>
 
     <!-- Right: QR Pass Box -->

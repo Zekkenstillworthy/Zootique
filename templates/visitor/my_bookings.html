@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "components/_booking_inclusions.html" import render_booking_inclusions_block %}
 
 {% block title %}My Bookings — Zootique Wildlife Park{% endblock %}
 
@@ -536,6 +537,7 @@
         </span>
         <span class="vb-ticket-reference"><i class="fa-solid fa-hashtag"></i>{{ next_booking.id }}</span>
       </div>
+      {{ render_booking_inclusions_block(next_booking, compact=true) }}
     </div>
     <div class="vb-ticket-media">
       {% if next_ticket_qr %}
@@ -691,6 +693,7 @@
           <span><i class="fa-solid fa-location-dot" style="color: var(--vb-forest); margin-right: 4px;"></i>{{ b.zoo.name }}</span>
           {% endif %}
         </div>
+        {{ render_booking_inclusions_block(b, compact=true) }}
       </div>
     </div>
     {% endfor %}

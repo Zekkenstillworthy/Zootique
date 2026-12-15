@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "components/_booking_inclusions.html" import render_booking_inclusions_block %}
 
 {% block title %}Secure Checkout — {{ booking.id if booking else 'Zootique' }}{% endblock %}
 
@@ -811,6 +812,8 @@
           <span class="summary-detail-value">{{ booking.visitor_name or 'Visitor' }}</span>
         </div>
       </div>
+
+      {{ render_booking_inclusions_block(booking, compact=true) }}
 
       <div class="price-breakdown">
         <div class="price-row">

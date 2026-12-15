@@ -404,6 +404,150 @@ class Booking(db.Model):
 
         return 'Unpaid'
 
+    @staticmethod
+    def _fmt_metric(value) -> str:
+        """Format numeric age or height cleanly without trailing '.0'."""
+        if value is None or str(value).strip() == '':
+            return ''
+        try:
+            num = float(value)
+        except (TypeError, ValueError):
+            return str(value).strip()
+        if num.is_integer():
+            return str(int(num))
+        return f"{num:g}"
+
+    def get_inclusions_summary(self) -> dict:
+        """Return structured kid profiles, PWD/Senior details, and package inclusions for UI display."""
+        pb = self.pricing_breakdown if isinstance(self.pricing_breakdown, dict) else {}
+
+        kids_list: list[dict] = []
+        kids_meta = pb.get('kids') if isinstance(pb.get('kids'), dict) else {}
+        for pos, kp in enumerate(kids_meta.get('profiles') or [], start=1):
+            if not isinstance(kp, dict):
+                continue
+            idx = kp.get('index') or pos
+            age_str = self._fmt_metric(kp.get('age'))
+            age_text = f"Age {age_str}" if age_str else ""
+
+            unit = (kp.get('height_unit') or 'ft').strip().lower()
+            h_ft = kp.get('height_ft')
+            h_cm = kp.get('height_cm')
+            h_val = kp.get('height_value')
+            ft_str = self._fmt_metric(h_ft)
+            cm_str = self._fmt_metric(h_cm)
+            val_str = self._fmt_metric(h_val)
+
+            if unit == 'cm' and cm_str:
+                height_text = f"{cm_str} cm ({ft_str} ft)" if ft_str else f"{cm_str} cm"
+            elif ft_str:
+                height_text = f"{ft_str} ft"
+            elif val_str:
+                height_text = f"{val_str} {unit}"
+            else:
+                height_text = ""
+
+            tier = (kp.get('tier') or '').strip()
+            if tier == 'infant_free':
+                tier_text = 'Free Entry'
+            elif tier == 'kid_discount':
+                tier_text = '50% Kid Rate'
+            elif tier == 'kid_regular':
+                tier_text = 'Regular Rate'
+            else:
+                tier_text = (kp.get('tier_label') or '').strip()
+
+            metrics = ", ".join(part for part in (age_text, height_text) if part)
+            label = f"Kid #{idx}: {metrics}" if metrics else f"Kid #{idx}"
+            if tier_text:
+                label = f"{label} • {tier_text}"
+
+            if age_str and h_ft is not None:
+                legacy_chip = f"Kid #{idx}: {age_str}y / {h_ft}ft"
+            else:
+                legacy_chip = f"Kid #{idx}: {metrics}" if metrics else f"Kid #{idx}"
+
+            kids_list.append({
+                'index': idx,
+                'age_text': age_text,
+                'height_text': height_text,
+                'tier_text': tier_text,
+                'label': label,
+                'legacy_chip': legacy_chip,
+            })
+
+        pwd_info = None
+        pwd_meta = pb.get('pwd_senior') if isinstance(pb.get('pwd_senior'), dict) else {}
+        pwd_count = int(pwd_meta.get('count') or 0)
+        if pwd_count > 0:
+            rate_val = pwd_meta.get('rate_percent', 20)
+            rate_str = self._fmt_metric(rate_val) or '20'
+            id_ref = (pwd_meta.get('id_reference') or '').strip()
+            pwd_label = f"{pwd_count} PWD / Senior Citizen ({rate_str}% off)"
+            if id_ref:
+                pwd_label = f"{pwd_label} • ID: {id_ref}"
+            pwd_info = {
+                'count': pwd_count,
+                'rate_percent': rate_val,
+                'id_reference': id_ref,
+                'label': pwd_label,
+                'legacy_chip': f"{pwd_count} PWD/Senior ({rate_str}% off)",
+            }
+
+        package_inclusions: list[str] = []
+        seen_inc: set[str] = set()
+
+        def _add_inc(text: str) -> None:
+            cleaned = (text or '').strip()
+            if not cleaned:
+                return
+            key = cleaned.lower()
+            if key in seen_inc:
+                return
+            seen_inc.add(key)
+            package_inclusions.append(cleaned)
+
+        bundle_items = pb.get('bundle_items') if isinstance(pb.get('bundle_items'), list) else []
+        booking_items = pb.get('booking_items') if isinstance(pb.get('booking_items'), list) else []
+        service_items = pb.get('service_items') if isinstance(pb.get('service_items'), list) else []
+        has_structured = bool(bundle_items or booking_items or service_items)
+
+        if has_structured:
+            for item in bundle_items:
+                if isinstance(item, dict) and item.get('name'):
+                    g_cnt = int(item.get('guests') or 1)
+                    _add_inc(f"{item['name']} ({g_cnt} guest{'s' if g_cnt != 1 else ''})")
+            for item in booking_items:
+                if isinstance(item, dict) and item.get('name'):
+                    g_cnt = int(item.get('guests') or 1)
+                    _add_inc(f"{item['name']} ({g_cnt} guest{'s' if g_cnt != 1 else ''})")
+            for item in service_items:
+                if isinstance(item, dict) and item.get('name'):
+                    g_cnt = int(item.get('participating_guests') or item.get('guests') or 1)
+                    _add_inc(f"{item['name']} ({g_cnt} guest{'s' if g_cnt != 1 else ''})")
+
+        if self.bundle:
+            for bi in self.bundle.get_booking_inclusion_list():
+                _add_inc(bi)
+            for inc in self.bundle.get_inclusion_items():
+                _add_inc(inc)
+
+        if self.service:
+            for inc in self.service.get_inclusion_items():
+                _add_inc(inc)
+
+        all_items = [k['label'] for k in kids_list]
+        if pwd_info:
+            all_items.append(pwd_info['label'])
+        all_items.extend(package_inclusions)
+
+        return {
+            'kids': kids_list,
+            'pwd_senior': pwd_info,
+            'package_inclusions': package_inclusions,
+            'items': all_items,
+        }
+
 
 class Notification(db.Model):
     __tablename__ = 'notifications'

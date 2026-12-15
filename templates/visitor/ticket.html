@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "components/_booking_inclusions.html" import render_booking_inclusions_block %}
 
 {% block title %}Official E-Ticket — {{ booking.id }} | Zootique{% endblock %}
 
@@ -349,6 +350,8 @@
           </div>
         </div>
       </div>
+
+      {{ render_booking_inclusions_block(booking) }}
 
       <hr class="ticket-divider">
 
