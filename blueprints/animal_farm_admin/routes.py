@@ -1711,16 +1711,12 @@ def save_promotion():
     code = (request.form.get('code') or '').strip().upper()
     discount = (request.form.get('discount') or '').strip() or None
     valid_until = (request.form.get('valid_until') or '').strip() or None
-    promo_type = (request.form.get('promo_type') or '').strip() or None
     booking_target_raw = request.form.get('booking_target')
     service_id_raw = request.form.get('service_id')
     image_file = request.files.get('image_file')
 
     if not name or not code:
         flash('Promotion name and code are required.', 'error')
-        return redirect(url_for('animal_farm_admin.promotions_management', tab='add'))
-    if promo_type and promo_type not in PROMOTION_CATEGORY_VALUES:
-        flash('Please select a valid promotion category.', 'error')
         return redirect(url_for('animal_farm_admin.promotions_management', tab='add'))
     try:
         target_bundle_id, target_booking, target_service_id = resolve_promotion_targets(
@@ -1743,7 +1739,7 @@ def save_promotion():
     promotion.code = code
     promotion.discount = discount
     promotion.valid_until = valid_until
-    promotion.promo_type = promo_type
+    promotion.promo_type = None
     promotion.bundle_id = target_bundle_id
     promotion.booking_target = target_booking
     promotion.service_id = target_service_id

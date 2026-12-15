@@ -124,8 +124,8 @@ class RemainingFeatureTestCase(unittest.TestCase):
             promotion_body = promotion_response.get_data(as_text=True)
             for category in expected_services:
                 self.assertIn(f'value="{category}"', service_body)
-            for category in expected_promotions:
-                self.assertIn(f'value="{category}"', promotion_body)
+            self.assertNotIn('id="promo_type"', promotion_body)
+            self.assertNotIn('name="promo_type"', promotion_body)
             for legacy in ("Feeding", "Photography", "Education", "Workshop", "Other"):
                 self.assertNotIn(f'value="{legacy}"', service_body)
                 self.assertNotIn(f'value="{legacy}"', promotion_body)

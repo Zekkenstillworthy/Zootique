@@ -227,6 +227,8 @@ class PromotionBookingAndServiceTargetsTestCase(unittest.TestCase):
         html_form = res_form.get_data(as_text=True)
         self.assertIn('name="booking_target"', html_form)
         self.assertIn('name="service_id"', html_form)
+        self.assertNotIn('name="promo_type"', html_form)
+        self.assertNotIn('id="promo_type"', html_form)
         self.assertIn("All Bookings", html_form)
         self.assertIn("All Services", html_form)
         self.assertIn(f'value="bundle:{self.bundle_id}"', html_form)
@@ -301,6 +303,7 @@ class PromotionBookingAndServiceTargetsTestCase(unittest.TestCase):
         res_list = self.client.get("/animal-farm-admin/promotions?tab=list")
         self.assertEqual(res_list.status_code, 200)
         html_list = res_list.get_data(as_text=True)
+        self.assertNotIn("<th>Category</th>", html_list)
         self.assertIn(f"Bundle: {self.bundle_name}", html_list)
         self.assertIn("Giraffe Feeding", html_list)
 
