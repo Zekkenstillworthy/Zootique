@@ -32,26 +32,34 @@ DEFAULT_BOOKING_PASS_TYPES = (
 )
 
 
+BOOKING_PASS_NAME_KEYWORDS = (
+    "pass",
+    "admission",
+    "booking",
+    "ticket",
+    "entrance",
+)
+
+
 def is_booking_pass_service(svc) -> bool:
-    """Return True when a Service represents an admission/pass/package booking option."""
+    """Return True when a Service name represents an admission/pass/ticket booking option."""
     if not svc:
         return False
-    haystack = f"{getattr(svc, 'name', '') or ''} {getattr(svc, 'category', '') or ''}".lower()
-    return any(
-        token in haystack
-        for token in ("pass", "admission", "booking", "ticket", "entrance", "tour", "promo")
-    )
+    name = (getattr(svc, "name", None) or "").strip().lower()
+    if not name:
+        return False
+    return any(token in name for token in BOOKING_PASS_NAME_KEYWORDS)
 
 
 def promotion_target_options(zoo, *, edit_promotion=None) -> dict:
-    """Return Booking and Services dropdown choices for a zoo's promotion form."""
-    from models import BookingBundle, Event, Service
+    """Return zoo-specific, non-overlapping Booking and Services choices for Promotions."""
+    from models import BookingBundle, Service
 
     if not zoo:
         return {
             "promo_bundles": [],
             "promo_booking_services": [],
-            "promo_booking_labels": list(DEFAULT_BOOKING_PASS_TYPES),
+            "promo_booking_labels": [],
             "promo_services": [],
         }
 
@@ -62,8 +70,9 @@ def promotion_target_options(zoo, *, edit_promotion=None) -> dict:
         .all()
     )
     if edit_promotion and getattr(edit_promotion, "bundle", None):
-        if all(b.id != edit_promotion.bundle.id for b in bundles):
-            bundles.append(edit_promotion.bundle)
+        edit_bundle = edit_promotion.bundle
+        if getattr(edit_bundle, "zoo_id", None) == zoo.id and all(b.id != edit_bundle.id for b in bundles):
+            bundles.append(edit_bundle)
 
     services = (
         Service.query
@@ -71,26 +80,14 @@ def promotion_target_options(zoo, *, edit_promotion=None) -> dict:
         .order_by(Service.name.asc())
         .all()
     )
-    if edit_promotion and getattr(edit_promotion, "service", None):
-        if all(s.id != edit_promotion.service.id for s in services):
-            services.append(edit_promotion.service)
 
     booking_services = [s for s in services if is_booking_pass_service(s)]
-    seen_lower = {s.name.strip().lower() for s in booking_services if s.name}
+    booking_service_ids = {s.id for s in booking_services}
+    promo_services = [s for s in services if s.id not in booking_service_ids]
 
     booking_labels: list[str] = []
-    for label in DEFAULT_BOOKING_PASS_TYPES:
-        if label.lower() not in seen_lower and label not in booking_labels:
-            booking_labels.append(label)
 
-    events = Event.query.filter_by(zoo_id=zoo.id).order_by(Event.name.asc()).all()
-    for ev in events:
-        if ev.name:
-            ev_label = f"Event: {ev.name}"
-            if ev_label not in booking_labels:
-                booking_labels.append(ev_label)
-
-    # Preserve custom legacy booking:<label> on edit if not currently listed
+    # Preserve existing target on edit if it references an inactive/legacy zoo item
     if edit_promotion:
         raw_bt = (getattr(edit_promotion, "booking_target", None) or "").strip()
         if raw_bt.startswith("booking:"):
@@ -103,12 +100,16 @@ def promotion_target_options(zoo, *, edit_promotion=None) -> dict:
                 extra_svc = Service.query.filter_by(id=int(sid_str), zoo_id=zoo.id).first()
                 if extra_svc and all(s.id != extra_svc.id for s in booking_services):
                     booking_services.append(extra_svc)
+        edit_svc = getattr(edit_promotion, "service", None)
+        if edit_svc and getattr(edit_svc, "zoo_id", None) == zoo.id:
+            if all(s.id != edit_svc.id for s in promo_services):
+                promo_services.append(edit_svc)
 
     return {
         "promo_bundles": bundles,
         "promo_booking_services": booking_services,
         "promo_booking_labels": booking_labels,
-        "promo_services": services,
+        "promo_services": promo_services,
     }
 
 
@@ -119,6 +120,7 @@ def resolve_promotion_targets(zoo_id: int, booking_target_raw: str | None, servi
     booking_raw = (booking_target_raw or "").strip()
     bundle_id: int | None = None
     booking_target: str | None = None
+    booking_service_id: int | None = None
 
     if booking_raw:
         if booking_raw.startswith("bundle:"):
@@ -137,6 +139,7 @@ def resolve_promotion_targets(zoo_id: int, booking_target_raw: str | None, servi
             svc_obj = Service.query.filter_by(id=int(sid_str), zoo_id=zoo_id).first()
             if not svc_obj:
                 raise ValueError("Selected booking option does not belong to this zoo.")
+            booking_service_id = svc_obj.id
             booking_target = f"booking_svc:{svc_obj.id}"
         elif booking_raw.startswith("booking:"):
             label = booking_raw.split(":", 1)[1].strip()
@@ -154,6 +157,8 @@ def resolve_promotion_targets(zoo_id: int, booking_target_raw: str | None, servi
         svc_obj = Service.query.filter_by(id=int(svc_raw), zoo_id=zoo_id).first()
         if not svc_obj:
             raise ValueError("Selected service does not belong to this zoo.")
+        if booking_service_id and svc_obj.id == booking_service_id:
+            raise ValueError("The same item cannot be selected in both Booking and Services.")
         service_id = svc_obj.id
 
     return bundle_id, booking_target, service_id

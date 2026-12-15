@@ -1753,7 +1753,8 @@
             <div id="vb-service-exclusion-notice" class="vb-exclusion-banner" role="status" aria-live="polite"></div>
 
             <div class="vb-exp-list" id="vb-service-list">
-              {% for service in services %}
+              {% set effective_service_items = service_tab_items if service_tab_items is defined else services %}
+              {% for service in effective_service_items %}
               {% set svc_inclusions = service.get_inclusion_items() %}
               {% set init_svc_qty = 1 if (selected_service_id == service.id and active_select_tab == 'services') else 0 %}
               <div class="vb-exp-item vb-service-choice-item{% if init_svc_qty > 0 %} is-selected{% endif %}"

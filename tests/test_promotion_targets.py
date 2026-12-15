@@ -1,3 +1,4 @@
+import re
 from datetime import date, datetime, timedelta
 import json
 import secrets
@@ -85,6 +86,18 @@ class PromotionBookingAndServiceTargetsTestCase(unittest.TestCase):
                 opening_time="08:00 AM",
                 closing_time="05:00 PM",
             )
+            group_tour_svc = Service(
+                zoo_id=self.zoo_id,
+                name="Pottery Workshop",
+                price=250.0,
+                category="Group Tour",
+                description="Clay workshop",
+                service_status="Active",
+                max_guest_capacity=20,
+                daily_capacity=100,
+                opening_time="08:00 AM",
+                closing_time="05:00 PM",
+            )
             other_svc = Service(
                 zoo_id=self.other_zoo_id,
                 name="Other Park Service",
@@ -94,12 +107,29 @@ class PromotionBookingAndServiceTargetsTestCase(unittest.TestCase):
                 max_guest_capacity=20,
                 daily_capacity=100,
             )
-            db.session.add_all([adult_pass, feeding_svc, other_svc])
+            other_pass = Service(
+                zoo_id=self.other_zoo_id,
+                name="Other Park Admission Pass",
+                price=350.0,
+                category="Guided Tours",
+                service_status="Active",
+                max_guest_capacity=20,
+                daily_capacity=100,
+            )
+            db.session.add_all([adult_pass, feeding_svc, group_tour_svc, other_svc, other_pass])
             db.session.commit()
             self.adult_pass_id = adult_pass.id
             self.feeding_svc_id = feeding_svc.id
+            self.group_tour_svc_id = group_tour_svc.id
             self.other_svc_id = other_svc.id
-            self.created_service_ids = [adult_pass.id, feeding_svc.id, other_svc.id]
+            self.other_pass_id = other_pass.id
+            self.created_service_ids = [
+                adult_pass.id,
+                feeding_svc.id,
+                group_tour_svc.id,
+                other_svc.id,
+                other_pass.id,
+            ]
 
             bundle = BookingBundle(
                 zoo_id=self.zoo_id,
@@ -114,11 +144,21 @@ class PromotionBookingAndServiceTargetsTestCase(unittest.TestCase):
                 discount_value=0,
                 is_active=True,
             )
-            db.session.add(bundle)
+            other_bundle = BookingBundle(
+                zoo_id=self.other_zoo_id,
+                name=f"Other Zoo Bundle {secrets.token_hex(2)}",
+                min_guests=1,
+                max_guests=10,
+                price=999.0,
+                is_active=True,
+            )
+            db.session.add_all([bundle, other_bundle])
             db.session.commit()
             self.bundle_id = bundle.id
             self.bundle_name = bundle.name
-            self.created_bundle_ids.append(bundle.id)
+            self.other_bundle_id = other_bundle.id
+            self.other_bundle_name = other_bundle.name
+            self.created_bundle_ids.extend([bundle.id, other_bundle.id])
 
             self.admin_id = self._create_temp_user("zoo_admin", self.zoo_id)
             self.staff_id = self._create_temp_user("zoo_staff", self.zoo_id)
@@ -192,6 +232,35 @@ class PromotionBookingAndServiceTargetsTestCase(unittest.TestCase):
         self.assertIn(f'value="bundle:{self.bundle_id}"', html_form)
         self.assertIn(f'value="booking_svc:{self.adult_pass_id}"', html_form)
         self.assertIn(f'value="{self.feeding_svc_id}"', html_form)
+        self.assertIn(f'value="{self.group_tour_svc_id}"', html_form)
+
+        # Isolate each dropdown: no generic defaults, no cross-zoo items, no overlap
+        booking_select_m = re.search(r'<select[^>]*id="promo_booking_target".*?</select>', html_form, re.S)
+        service_select_m = re.search(r'<select[^>]*id="promo_service_id".*?</select>', html_form, re.S)
+        self.assertIsNotNone(booking_select_m)
+        self.assertIsNotNone(service_select_m)
+        booking_select_html = booking_select_m.group(0)
+        service_select_html = service_select_m.group(0)
+
+        for generic_label in (
+            "Park Admission Booking",
+            "Adult Pass Booking",
+            "Kids Pass Booking",
+            "PWD / Senior Citizen Pass",
+            "Guided Tour Booking",
+            "VIP Experience Booking",
+        ):
+            self.assertNotIn(generic_label, booking_select_html)
+
+        # Zoo B items never leak into Zoo A dropdowns
+        self.assertNotIn(self.other_bundle_name, booking_select_html)
+        self.assertNotIn("Other Park Admission Pass", booking_select_html)
+        self.assertNotIn("Other Park Service", service_select_html)
+
+        # Booking passes do NOT overlap into Services dropdown; Services do NOT overlap into Booking dropdown
+        self.assertNotIn(f'value="{self.adult_pass_id}"', service_select_html)
+        self.assertNotIn(f'value="booking_svc:{self.feeding_svc_id}"', booking_select_html)
+        self.assertNotIn(f'value="booking_svc:{self.group_tour_svc_id}"', booking_select_html)
 
         code_bundle = f"BND{secrets.token_hex(3).upper()}"
         res_save = self.client.post(
@@ -246,6 +315,23 @@ class PromotionBookingAndServiceTargetsTestCase(unittest.TestCase):
         )
         with self.app.app_context():
             self.assertIsNone(Promotion.query.filter_by(code=bad_code).first())
+
+        # Reject selecting the exact same service in both Booking and Services
+        overlap_code = f"OVL{secrets.token_hex(3).upper()}"
+        self.client.post(
+            "/animal-farm-admin/promotions/save",
+            data={
+                "name": "Overlap Attempt",
+                "code": overlap_code,
+                "promo_type": "Valid For All",
+                "booking_target": f"booking_svc:{self.adult_pass_id}",
+                "service_id": str(self.adult_pass_id),
+                "discount": "15% OFF",
+            },
+            follow_redirects=False,
+        )
+        with self.app.app_context():
+            self.assertIsNone(Promotion.query.filter_by(code=overlap_code).first())
 
         # Staff can also save promotion with booking pass target
         self._login(self.staff_id, "zoo_staff")

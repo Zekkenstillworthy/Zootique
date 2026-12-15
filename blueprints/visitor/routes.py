@@ -1374,8 +1374,9 @@ def my_bookings():
         if not selected_service_id and services:
             selected_service_id = services[0].id
 
-    booking_services = [s for s in services if _is_booking_pass_service(s)] or list(services)
+    booking_services = [s for s in services if _is_booking_pass_service(s)]
     booking_service_ids = {s.id for s in booking_services}
+    service_tab_items = [s for s in services if s.id not in booking_service_ids]
     raw_tab = (request.args.get("tab") or "").strip().lower()
     if raw_tab in {"bundle", "bookings", "services"}:
         active_select_tab = raw_tab
@@ -1385,6 +1386,10 @@ def my_bookings():
         active_select_tab = "bookings" if selected_service_id in booking_service_ids else "services"
     elif bundles:
         active_select_tab = "bundle"
+    elif booking_services:
+        active_select_tab = "bookings"
+    elif service_tab_items:
+        active_select_tab = "services"
     else:
         active_select_tab = "bookings"
 
@@ -1398,6 +1403,7 @@ def my_bookings():
         services=services,
         booking_services=booking_services,
         booking_service_ids=sorted(booking_service_ids),
+        service_tab_items=service_tab_items,
         active_select_tab=active_select_tab,
         catalog_services=catalog_services,
         total_bookings=total_bookings,
