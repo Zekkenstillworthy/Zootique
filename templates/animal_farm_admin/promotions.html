@@ -97,7 +97,7 @@
                                 </optgroup>
                                 {% endif %}
                             </select>
-                            <span class="zf-hint">Select a Booking Bundle or booking pass (optional)</span>
+                            <span class="zf-hint">{% if promo_bundles or promo_booking_services or promo_booking_labels %}Select a Booking Bundle (optional){% else %}No booking bundles configured for this zoo yet{% endif %}</span>
                         </div>
 
                         <div class="zf-field">

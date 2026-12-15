@@ -52,7 +52,7 @@ def is_booking_pass_service(svc) -> bool:
 
 
 def promotion_target_options(zoo, *, edit_promotion=None) -> dict:
-    """Return zoo-specific, non-overlapping Booking and Services choices for Promotions."""
+    """Return zoo-specific Booking (Booking Bundles) and Services (Service List) choices for Promotions."""
     from models import BookingBundle, Service
 
     if not zoo:
@@ -74,20 +74,17 @@ def promotion_target_options(zoo, *, edit_promotion=None) -> dict:
         if getattr(edit_bundle, "zoo_id", None) == zoo.id and all(b.id != edit_bundle.id for b in bundles):
             bundles.append(edit_bundle)
 
-    services = (
+    promo_services = (
         Service.query
         .filter_by(zoo_id=zoo.id, service_status="Active")
         .order_by(Service.name.asc())
         .all()
     )
 
-    booking_services = [s for s in services if is_booking_pass_service(s)]
-    booking_service_ids = {s.id for s in booking_services}
-    promo_services = [s for s in services if s.id not in booking_service_ids]
-
+    booking_services: list[Service] = []
     booking_labels: list[str] = []
 
-    # Preserve existing target on edit if it references an inactive/legacy zoo item
+    # Preserve legacy/inactive target on edit only if that promotion already saved one
     if edit_promotion:
         raw_bt = (getattr(edit_promotion, "booking_target", None) or "").strip()
         if raw_bt.startswith("booking:"):

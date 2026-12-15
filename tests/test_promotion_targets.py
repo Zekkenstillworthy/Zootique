@@ -230,11 +230,11 @@ class PromotionBookingAndServiceTargetsTestCase(unittest.TestCase):
         self.assertIn("All Bookings", html_form)
         self.assertIn("All Services", html_form)
         self.assertIn(f'value="bundle:{self.bundle_id}"', html_form)
-        self.assertIn(f'value="booking_svc:{self.adult_pass_id}"', html_form)
+        self.assertIn(f'value="{self.adult_pass_id}"', html_form)
         self.assertIn(f'value="{self.feeding_svc_id}"', html_form)
         self.assertIn(f'value="{self.group_tour_svc_id}"', html_form)
 
-        # Isolate each dropdown: no generic defaults, no cross-zoo items, no overlap
+        # Isolate each dropdown: Booking = this zoo's Booking Bundles only; Services = this zoo's Service List
         booking_select_m = re.search(r'<select[^>]*id="promo_booking_target".*?</select>', html_form, re.S)
         service_select_m = re.search(r'<select[^>]*id="promo_service_id".*?</select>', html_form, re.S)
         self.assertIsNotNone(booking_select_m)
@@ -256,9 +256,13 @@ class PromotionBookingAndServiceTargetsTestCase(unittest.TestCase):
         self.assertNotIn(self.other_bundle_name, booking_select_html)
         self.assertNotIn("Other Park Admission Pass", booking_select_html)
         self.assertNotIn("Other Park Service", service_select_html)
+        self.assertNotIn("Other Park Admission Pass", service_select_html)
 
-        # Booking passes do NOT overlap into Services dropdown; Services do NOT overlap into Booking dropdown
-        self.assertNotIn(f'value="{self.adult_pass_id}"', service_select_html)
+        # Services stay in Services dropdown and do NOT leak/overlap into Booking dropdown
+        self.assertIn(f'value="{self.adult_pass_id}"', service_select_html)
+        self.assertIn(f'value="{self.feeding_svc_id}"', service_select_html)
+        self.assertIn(f'value="{self.group_tour_svc_id}"', service_select_html)
+        self.assertNotIn(f'value="booking_svc:{self.adult_pass_id}"', booking_select_html)
         self.assertNotIn(f'value="booking_svc:{self.feeding_svc_id}"', booking_select_html)
         self.assertNotIn(f'value="booking_svc:{self.group_tour_svc_id}"', booking_select_html)
 
