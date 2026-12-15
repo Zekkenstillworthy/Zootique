@@ -188,8 +188,12 @@ class BookingTabsAndDiscountsTestCase(unittest.TestCase):
         res_page = self.client.get("/visitor/bookings")
         self.assertEqual(res_page.status_code, 200)
         html_page = res_page.get_data(as_text=True)
-        self.assertIn("PWD / Senior Citizen Discount", html_page)
-        self.assertIn("Visiting with Kids (Age &amp; Height)", html_page)
+        self.assertNotIn("PWD / Senior Citizen Discount", html_page)
+        self.assertNotIn("20% Off Eligible Guest", html_page)
+        self.assertNotIn("Visiting with Kids (Age &amp; Height)", html_page)
+        self.assertNotIn("Under 3 ft Free", html_page)
+        self.assertNotIn('id="vb_pwd_enabled"', html_page)
+        self.assertNotIn('id="vb_kids_enabled"', html_page)
 
         visit_day = (date.today() + timedelta(days=2)).isoformat()
         res_quote = self.client.get(
