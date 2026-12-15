@@ -207,6 +207,67 @@ def _parse_inclusion_items(raw_text: str | None) -> list[str]:
     return sentences or [raw]
 
 
+def _format_metric_number(value) -> str:
+    """Format numeric age, height, or percentage cleanly without trailing '.0'."""
+    if value is None or str(value).strip() == '':
+        return ''
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return str(value).strip()
+    if num.is_integer():
+        return str(int(num))
+    return f"{num:g}"
+
+
+def _format_kid_profile(kp: dict, *, prefix: str) -> dict:
+    """Format a kid age/height profile dict into structured display text and label."""
+    age_str = _format_metric_number(kp.get('age'))
+    age_text = f"Age {age_str}" if age_str else ""
+
+    unit = (kp.get('height_unit') or 'ft').strip().lower()
+    h_ft = kp.get('height_ft')
+    h_cm = kp.get('height_cm')
+    h_val = kp.get('height_value')
+    ft_str = _format_metric_number(h_ft)
+    cm_str = _format_metric_number(h_cm)
+    val_str = _format_metric_number(h_val)
+
+    if unit == 'cm' and cm_str:
+        height_text = f"{cm_str} cm ({ft_str} ft)" if ft_str else f"{cm_str} cm"
+    elif ft_str:
+        height_text = f"{ft_str} ft"
+    elif val_str:
+        height_text = f"{val_str} {unit}"
+    else:
+        height_text = ""
+
+    tier = (kp.get('tier') or '').strip()
+    if tier == 'infant_free':
+        tier_text = 'Free Entry'
+    elif tier == 'kid_discount':
+        tier_text = '50% Kid Rate'
+    elif tier == 'kid_regular':
+        tier_text = 'Regular Rate'
+    else:
+        tier_text = (kp.get('tier_label') or '').strip()
+
+    metrics = ", ".join(part for part in (age_text, height_text) if part)
+    label = f"{prefix}: {metrics}" if metrics else prefix
+    if tier_text:
+        label = f"{label} • {tier_text}"
+
+    return {
+        'age_str': age_str,
+        'age_text': age_text,
+        'height_text': height_text,
+        'height_ft': h_ft,
+        'tier_text': tier_text,
+        'metrics': metrics,
+        'label': label,
+    }
+
+
 class Service(db.Model):
     __tablename__ = 'services'
     id = db.Column(db.Integer, primary_key=True)
@@ -253,40 +314,87 @@ class BookingBundle(db.Model):
     zoo = db.relationship('Zoo', lazy=True)
     service = db.relationship('Service', back_populates='bundles', lazy=True)
 
+    def _parsed_bundle_config(self) -> dict:
+        """Parse service_ids JSON into a normalized bundle config dict."""
+        import json as _json
+        if not self.service_ids:
+            return {'services': [self.service_id] if self.service_id else [], 'bookings': []}
+        try:
+            parsed = _json.loads(self.service_ids)
+            if isinstance(parsed, dict):
+                return parsed
+            if isinstance(parsed, list):
+                return {'services': parsed, 'bookings': []}
+        except (ValueError, TypeError):
+            pass
+        return {'services': [self.service_id] if self.service_id else [], 'bookings': []}
+
     def get_service_id_list(self) -> list:
         """Return the list of selected service IDs. Empty list = applies to all services."""
-        import json as _json
-        if self.service_ids:
-            try:
-                parsed = _json.loads(self.service_ids)
-                if isinstance(parsed, dict):
-                    ids = parsed.get('services') or []
-                else:
-                    ids = parsed if isinstance(parsed, list) else []
-                return [int(x) for x in ids if str(x).lstrip('-').isdigit()]
-            except (ValueError, TypeError):
-                pass
-        # Fall back to legacy single service_id column
-        if self.service_id:
-            return [self.service_id]
-        return []
+        ids = self._parsed_bundle_config().get('services') or []
+        return [int(x) for x in ids if str(x).lstrip('-').isdigit()]
 
     def get_booking_inclusion_list(self) -> list[str]:
         """Return the list of selected booking passes/types included in this bundle."""
-        import json as _json
-        if self.service_ids:
-            try:
-                parsed = _json.loads(self.service_ids)
-                if isinstance(parsed, dict):
-                    items = parsed.get('bookings') or []
-                    return [str(x).strip() for x in items if str(x).strip()]
-            except (ValueError, TypeError):
-                pass
-        return []
+        items = self._parsed_bundle_config().get('bookings') or []
+        return [str(x).strip() for x in items if str(x).strip()]
+
+    def get_kid_details(self) -> dict | None:
+        """Return stored kid age/height metadata for this bundle when Kids Pass is included."""
+        cfg = self._parsed_bundle_config()
+        bookings_l = [str(b).lower() for b in (cfg.get('bookings') or [])]
+        if not any('kid' in b or 'child' in b for b in bookings_l):
+            return None
+        kid_raw = cfg.get('kid_details')
+        if not isinstance(kid_raw, dict):
+            return None
+        formatted = _format_kid_profile(kid_raw, prefix='Kids Pass')
+        if not formatted['metrics']:
+            return None
+        result = dict(kid_raw)
+        result['label'] = formatted['label']
+        return result
+
+    def get_pwd_details(self) -> dict | None:
+        """Return stored PWD/Senior rate metadata for this bundle when PWD/Senior Pass is included."""
+        cfg = self._parsed_bundle_config()
+        bookings_l = [str(b).lower() for b in (cfg.get('bookings') or [])]
+        if not any('pwd' in b or 'senior' in b for b in bookings_l):
+            return None
+        pwd_raw = cfg.get('pwd_details')
+        if not isinstance(pwd_raw, dict):
+            return None
+        rate_str = _format_metric_number(pwd_raw.get('rate_percent', 20)) or '20'
+        result = dict(pwd_raw)
+        result['label'] = f"PWD / Senior Citizen Pass ({rate_str}% Off)"
+        return result
 
     def get_inclusion_items(self) -> list[str]:
-        """Parse description text into clean inclusion checklist lines for Visitor UI."""
-        return _parse_inclusion_items(self.description)
+        """Return bundle inclusion checklist lines including kid/PWD details and description lines."""
+        items: list[str] = []
+        seen: set[str] = set()
+
+        def _append_unique(text: str) -> None:
+            cleaned = (text or '').strip()
+            if not cleaned:
+                return
+            key = cleaned.lower()
+            if key in seen:
+                return
+            seen.add(key)
+            items.append(cleaned)
+
+        kid_details = self.get_kid_details()
+        if kid_details and kid_details.get('label'):
+            _append_unique(kid_details['label'])
+
+        pwd_details = self.get_pwd_details()
+        if pwd_details and pwd_details.get('label'):
+            _append_unique(pwd_details['label'])
+
+        for line in _parse_inclusion_items(self.description):
+            _append_unique(line)
+        return items
 
     def applies_to_service(self, service_id: int) -> bool:
         """True when this bundle covers the given service_id, or covers all services."""
@@ -407,15 +515,7 @@ class Booking(db.Model):
     @staticmethod
     def _fmt_metric(value) -> str:
         """Format numeric age or height cleanly without trailing '.0'."""
-        if value is None or str(value).strip() == '':
-            return ''
-        try:
-            num = float(value)
-        except (TypeError, ValueError):
-            return str(value).strip()
-        if num.is_integer():
-            return str(int(num))
-        return f"{num:g}"
+        return _format_metric_number(value)
 
     def get_inclusions_summary(self) -> dict:
         """Return structured kid profiles, PWD/Senior details, and package inclusions for UI display."""
@@ -427,52 +527,20 @@ class Booking(db.Model):
             if not isinstance(kp, dict):
                 continue
             idx = kp.get('index') or pos
-            age_str = self._fmt_metric(kp.get('age'))
-            age_text = f"Age {age_str}" if age_str else ""
-
-            unit = (kp.get('height_unit') or 'ft').strip().lower()
-            h_ft = kp.get('height_ft')
-            h_cm = kp.get('height_cm')
-            h_val = kp.get('height_value')
-            ft_str = self._fmt_metric(h_ft)
-            cm_str = self._fmt_metric(h_cm)
-            val_str = self._fmt_metric(h_val)
-
-            if unit == 'cm' and cm_str:
-                height_text = f"{cm_str} cm ({ft_str} ft)" if ft_str else f"{cm_str} cm"
-            elif ft_str:
-                height_text = f"{ft_str} ft"
-            elif val_str:
-                height_text = f"{val_str} {unit}"
-            else:
-                height_text = ""
-
-            tier = (kp.get('tier') or '').strip()
-            if tier == 'infant_free':
-                tier_text = 'Free Entry'
-            elif tier == 'kid_discount':
-                tier_text = '50% Kid Rate'
-            elif tier == 'kid_regular':
-                tier_text = 'Regular Rate'
-            else:
-                tier_text = (kp.get('tier_label') or '').strip()
-
-            metrics = ", ".join(part for part in (age_text, height_text) if part)
-            label = f"Kid #{idx}: {metrics}" if metrics else f"Kid #{idx}"
-            if tier_text:
-                label = f"{label} • {tier_text}"
-
+            formatted = _format_kid_profile(kp, prefix=f"Kid #{idx}")
+            age_str = formatted['age_str']
+            h_ft = formatted['height_ft']
             if age_str and h_ft is not None:
                 legacy_chip = f"Kid #{idx}: {age_str}y / {h_ft}ft"
             else:
-                legacy_chip = f"Kid #{idx}: {metrics}" if metrics else f"Kid #{idx}"
+                legacy_chip = f"Kid #{idx}: {formatted['metrics']}" if formatted['metrics'] else f"Kid #{idx}"
 
             kids_list.append({
                 'index': idx,
-                'age_text': age_text,
-                'height_text': height_text,
-                'tier_text': tier_text,
-                'label': label,
+                'age_text': formatted['age_text'],
+                'height_text': formatted['height_text'],
+                'tier_text': formatted['tier_text'],
+                'label': formatted['label'],
                 'legacy_chip': legacy_chip,
             })
 

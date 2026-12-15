@@ -944,10 +944,51 @@ def _bundle_from_request(zoo: Zoo, bundle: BookingBundle | None = None):
     valid_until = _parse_date(request.form.get('valid_until'))
     if valid_from and valid_until and valid_until < valid_from:
         return None, 'Valid until cannot be before valid from.'
+
+    has_kids_booking = any('kid' in b.lower() or 'child' in b.lower() for b in selected_bookings)
+    has_pwd_booking = any('pwd' in b.lower() or 'senior' in b.lower() for b in selected_bookings)
+
+    kid_details = None
+    if has_kids_booking:
+        raw_kid_age = (request.form.get('kid_age') or '').strip()
+        raw_kid_height = (request.form.get('kid_height') or '').strip()
+        raw_kid_unit = (request.form.get('kid_height_unit') or 'ft').strip().lower()
+        if raw_kid_age or raw_kid_height:
+            from services.pricing import PricingError, classify_kid_guest
+            try:
+                age_val = float(raw_kid_age) if raw_kid_age != '' else None
+                height_val = float(raw_kid_height) if raw_kid_height != '' else None
+                kid_details = classify_kid_guest(
+                    age=age_val,
+                    height_value=height_val,
+                    height_unit=raw_kid_unit or 'ft',
+                )
+            except ValueError:
+                return None, 'Kid age and height must be numeric.'
+            except PricingError as exc:
+                return None, str(exc)
+
+    pwd_details = None
+    if has_pwd_booking:
+        raw_pwd_rate = (request.form.get('pwd_senior_rate') or '').strip()
+        if raw_pwd_rate:
+            try:
+                pwd_rate = float(raw_pwd_rate)
+            except ValueError:
+                return None, 'PWD / Senior discount rate must be numeric.'
+            if pwd_rate < 0 or pwd_rate > 100:
+                return None, 'PWD / Senior discount rate must be between 0% and 100%.'
+            pwd_details = {'rate_percent': pwd_rate}
+
     target = bundle or BookingBundle(zoo_id=zoo.id)
-    # Store selected bookings & service IDs; keep plain list when only services are selected
+    # Store selected bookings, optional kid/PWD metadata, and service IDs; keep plain list when only services are selected
     if selected_bookings:
-        target.service_ids = _json.dumps({'services': selected_service_ids, 'bookings': selected_bookings})
+        payload = {'services': selected_service_ids, 'bookings': selected_bookings}
+        if kid_details:
+            payload['kid_details'] = kid_details
+        if pwd_details:
+            payload['pwd_details'] = pwd_details
+        target.service_ids = _json.dumps(payload)
     elif selected_service_ids:
         target.service_ids = _json.dumps(selected_service_ids)
     else:

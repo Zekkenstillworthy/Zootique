@@ -243,6 +243,73 @@ class BookingBundlesUiTestCase(unittest.TestCase):
                         db.session.delete(row)
                         db.session.commit()
 
+    def test_bundle_kids_age_5_3ft_and_pwd_show_in_inclusions(self):
+        self._login(self.admin_id, "zoo_admin")
+
+        res_get = self.client.get("/animal-farm-admin/booking-bundles")
+        self.assertEqual(res_get.status_code, 200)
+        html_form = res_get.get_data(as_text=True)
+        self.assertIn('id="bb_kid_age"', html_form)
+        self.assertIn('id="bb_kid_height"', html_form)
+        self.assertIn('id="bb_kid_unit"', html_form)
+        self.assertIn('id="bb-auto-inclusions-preview"', html_form)
+
+        bundle_name = f"Standard {secrets.token_hex(2)}"
+        res_post = self.client.post(
+            "/animal-farm-admin/booking-bundles/create",
+            data={
+                "csrf_token": "test-csrf-token",
+                "name": bundle_name,
+                "booking_inclusions": [
+                    "Park Admission Booking",
+                    "Kids Pass Booking",
+                    "PWD / Senior Citizen Pass",
+                ],
+                "service_ids": [str(self.created_service_id)],
+                "kid_age": "5",
+                "kid_height": "3",
+                "kid_height_unit": "ft",
+                "pwd_senior_rate": "20",
+                "min_guests": "1",
+                "max_guests": "50",
+                "price": "500",
+                "discount_type": "none",
+                "discount_value": "0",
+                "description": "Park Entrance Included",
+                "is_active": "on",
+            },
+            follow_redirects=False,
+        )
+        self.assertIn(res_post.status_code, (302, 303))
+
+        expected_kid_inc = "Kids Pass: Age 5, 3 ft • 50% Kid Rate"
+        expected_pwd_inc = "PWD / Senior Citizen Pass (20% Off)"
+
+        with self.app.app_context():
+            bundle = BookingBundle.query.filter_by(zoo_id=self.zoo_id, name=bundle_name).first()
+            self.assertIsNotNone(bundle)
+            self.created_bundle_ids.append(bundle.id)
+            inclusions = bundle.get_inclusion_items()
+            self.assertIn(expected_kid_inc, inclusions)
+            self.assertIn(expected_pwd_inc, inclusions)
+            self.assertIn("Park Entrance Included", inclusions)
+
+        # Admin Booking Bundles table -> Inclusions column
+        res_admin_list = self.client.get("/animal-farm-admin/booking-bundles")
+        html_admin_list = res_admin_list.get_data(as_text=True)
+        self.assertIn(expected_kid_inc, html_admin_list)
+        self.assertIn(expected_pwd_inc, html_admin_list)
+
+        # Visitor Bookings & Services -> Bundle Inclusions checklist
+        self._login(self.visitor_id, "visitor")
+        for url in ("/visitor/bookings", "/visitor/services"):
+            res_v = self.client.get(url)
+            self.assertEqual(res_v.status_code, 200)
+            html_v = res_v.get_data(as_text=True)
+            self.assertIn(expected_kid_inc, html_v)
+            self.assertIn(expected_pwd_inc, html_v)
+            self.assertIn("Park Entrance Included", html_v)
+
 
 if __name__ == "__main__":
     unittest.main()

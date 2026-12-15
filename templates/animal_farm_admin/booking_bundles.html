@@ -64,6 +64,8 @@
           {% set svc_ids = bundle.get_service_id_list() %}
           {% set booking_inclusions = bundle.get_booking_inclusion_list() %}
           {% set inclusion_items = bundle.get_inclusion_items() %}
+          {% set kid_details = bundle.get_kid_details() %}
+          {% set pwd_details = bundle.get_pwd_details() %}
           {% set svc_names = [] %}
           {% for s in services %}
             {% if s.id in svc_ids %}{% set _ = svc_names.append(s.name) %}{% endif %}
@@ -152,6 +154,8 @@
                       data-is-active="{{ 'true' if bundle.is_active else 'false' }}"
                       data-service-ids="{{ svc_ids|join(',') }}"
                       data-booking-inclusions="{{ booking_inclusions|tojson|forceescape }}"
+                      data-kid-details="{{ (kid_details or {})|tojson|forceescape }}"
+                      data-pwd-details="{{ (pwd_details or {})|tojson|forceescape }}"
                       style="color:var(--primary,#1a4f32);">
                 <i class="fa-solid fa-pen"></i> Edit
               </button>
@@ -248,6 +252,49 @@
             <small class="zf-hint">Leave blank to apply to all services.</small>
           </div>
         </div>
+        <div id="bb-kid-rule-panel" class="bb-contextual-panel" style="display:none; margin-bottom:16px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+            <span style="font-size:12px; font-weight:800; color:var(--primary,#1a4f32);">
+              <i class="fa-solid fa-child-reaching" style="margin-right:5px;"></i> Kids Booking (Age &amp; Height)
+            </span>
+            <span id="bb-kid-tier-badge" style="font-size:11px; font-weight:700; padding:2px 9px; border-radius:99px; background:#fef3c7; color:#92400e;">Age &amp; Height Tiered</span>
+          </div>
+          <div style="font-size:11px; color:var(--text-muted,#475569); background:#fff; border:1px dashed #cbd5e1; border-radius:8px; padding:6px 10px; margin-bottom:10px; display:flex; flex-wrap:wrap; gap:10px;">
+            <span><strong>Under 3 ft (&lt; 91 cm):</strong> Free Entry</span>
+            <span><strong>3–4 ft (91–122 cm):</strong> 50% Kid Rate</span>
+            <span><strong>Over 4 ft:</strong> Regular Rate</span>
+          </div>
+          <div class="bundle-form-grid" style="grid-template-columns:1fr 1.2fr 100px; margin-bottom:0;">
+            <div>
+              <label class="zf-label" for="bb_kid_age">Age (yrs)</label>
+              <input class="zf-control" id="bb_kid_age" name="kid_age" type="number" min="0" max="17" step="1" placeholder="e.g. 5">
+            </div>
+            <div>
+              <label class="zf-label" for="bb_kid_height">Height</label>
+              <input class="zf-control" id="bb_kid_height" name="kid_height" type="number" min="0.1" step="0.01" placeholder="e.g. 3">
+            </div>
+            <div>
+              <label class="zf-label" for="bb_kid_unit">Unit</label>
+              <select class="zf-control" id="bb_kid_unit" name="kid_height_unit">
+                <option value="ft">ft</option>
+                <option value="cm">cm</option>
+              </select>
+            </div>
+          </div>
+          <small class="zf-hint">When filled, kid age &amp; height (e.g. Age 5, 3 ft) automatically show in Inclusions.</small>
+        </div>
+        <div id="bb-pwd-rule-panel" class="bb-contextual-panel" style="display:none; margin-bottom:16px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+            <span style="font-size:12px; font-weight:800; color:var(--primary,#1a4f32);">
+              <i class="fa-solid fa-wheelchair" style="margin-right:5px;"></i> PWD / Senior Citizen Discount
+            </span>
+            <span id="bb-pwd-badge" style="font-size:11px; font-weight:700; padding:2px 9px; border-radius:99px; background:#dcfce7; color:#166534;">20% Off Eligible Guest</span>
+          </div>
+          <div style="max-width:220px;">
+            <label class="zf-label" for="bb_pwd_rate">Discount Rate (%)</label>
+            <input class="zf-control" id="bb_pwd_rate" name="pwd_senior_rate" type="number" min="0" max="100" step="0.5" value="20">
+          </div>
+        </div>
         <div class="bundle-form-grid three">
           <div><label class="zf-label" for="bb_min">Minimum Guests</label><input class="zf-control" id="bb_min" name="min_guests" type="number" min="1" value="1"><small class="zf-error" data-error-for="guests"></small></div>
           <div><label class="zf-label" for="bb_max">Maximum Guests</label><input class="zf-control" id="bb_max" name="max_guests" type="number" min="1" value="50"></div>
@@ -260,7 +307,12 @@
         <div class="bundle-form-grid dates">
           <div><label class="zf-label" for="bb_from">Valid From</label><input class="zf-control" id="bb_from" name="valid_from" type="date"><small class="zf-hint">Leave blank for no start restriction.</small></div>
           <div><label class="zf-label" for="bb_until">Valid Until</label><input class="zf-control" id="bb_until" name="valid_until" type="date"><small class="zf-hint">Leave blank for no expiry.</small><small class="zf-error" data-error-for="dates"></small></div>
-          <div><label class="zf-label" for="bb_desc">Inclusions</label><textarea class="zf-control" id="bb_desc" name="description" rows="3" placeholder="List inclusions (one per line), e.g.&#10;Guided Wildlife Park Tour&#10;Animal Feeding Sessions"></textarea><small class="zf-hint">Displayed as a clean inclusion checklist on Visitor pages.</small></div>
+          <div>
+            <label class="zf-label" for="bb_desc">Inclusions</label>
+            <div id="bb-auto-inclusions-preview" style="display:none; flex-wrap:wrap; gap:6px; margin-bottom:8px;"></div>
+            <textarea class="zf-control" id="bb_desc" name="description" rows="3" placeholder="List inclusions (one per line), e.g.&#10;Guided Wildlife Park Tour&#10;Animal Feeding Sessions"></textarea>
+            <small class="zf-hint">Displayed as a clean inclusion checklist on Visitor pages (kid age/height details appear automatically).</small>
+          </div>
         </div>
         <label class="bundle-active"><input type="checkbox" name="is_active" id="bb_active" checked> Active <span>— bundle is visible and can be selected by visitors</span></label>
       </form>
@@ -303,6 +355,12 @@
   background: var(--primary, #1a4f32) !important;
   color: #fff !important;
   border-color: var(--primary, #1a4f32) !important;
+}
+.bb-contextual-panel {
+  border: 1.5px solid var(--border-light, #e2e8f0);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: #f8fafc;
 }
 .bundle-modal[hidden] { display:none; }
 .bundle-modal { position:fixed; inset:0; z-index:2000; display:flex; align-items:center; justify-content:center; padding:20px; }
@@ -349,6 +407,91 @@ if (modal && form) {
 function clearErrors() {
   document.querySelectorAll('.zf-error').forEach(function(node) { node.textContent = ''; });
 }
+function classifyBundleKid(ageVal, heightVal, unitVal) {
+  var age = parseFloat(ageVal);
+  var h = parseFloat(heightVal);
+  var u = (unitVal || 'ft').toLowerCase() === 'cm' ? 'cm' : 'ft';
+  var hFt = NaN;
+  var hCm = NaN;
+  if (Number.isFinite(h) && h > 0) {
+    if (u === 'ft') {
+      hFt = h;
+      hCm = h * 30.48;
+    } else {
+      hCm = h;
+      hFt = h / 30.48;
+    }
+  }
+  var parts = [];
+  if (Number.isFinite(age) && age >= 0) {
+    parts.push('Age ' + (Number.isInteger(age) ? String(age) : String(age)));
+  }
+  if (Number.isFinite(hFt)) {
+    var ftText = Number.isInteger(hFt) ? String(hFt) : hFt.toFixed(2).replace(/\.?0+$/, '');
+    var cmText = Number.isInteger(hCm) ? String(hCm) : hCm.toFixed(1).replace(/\.0$/, '');
+    parts.push(u === 'cm' ? (cmText + ' cm (' + ftText + ' ft)') : (ftText + ' ft'));
+  }
+  var tierShort = '';
+  if (Number.isFinite(hFt)) {
+    tierShort = hFt < 3.0 ? 'Free Entry' : (hFt <= 4.0 ? '50% Kid Rate' : 'Regular Rate');
+  } else if (Number.isFinite(age)) {
+    tierShort = age <= 3 ? 'Free Entry' : (age <= 12 ? '50% Kid Rate' : 'Regular Rate');
+  }
+  var inclusionText = parts.length ? ('Kids Pass: ' + parts.join(', ') + (tierShort ? (' • ' + tierShort) : '')) : '';
+  var badgeText = inclusionText ? inclusionText.replace('Kids Pass: ', '') : 'Age & Height Tiered';
+  return { inclusionText: inclusionText, badgeText: badgeText };
+}
+function syncBundleBookingPanels() {
+  var checkedBookings = Array.from(document.querySelectorAll('.bb-booking-check:checked')).map(function(n) { return n.value.toLowerCase(); });
+  var hasKids = checkedBookings.some(function(v) { return v.indexOf('kid') !== -1 || v.indexOf('child') !== -1; });
+  var hasPwd = checkedBookings.some(function(v) { return v.indexOf('pwd') !== -1 || v.indexOf('senior') !== -1; });
+
+  var kidPanel = document.getElementById('bb-kid-rule-panel');
+  var pwdPanel = document.getElementById('bb-pwd-rule-panel');
+  if (kidPanel) kidPanel.style.display = hasKids ? 'block' : 'none';
+  if (pwdPanel) pwdPanel.style.display = hasPwd ? 'block' : 'none';
+
+  var kidInfo = classifyBundleKid(
+    document.getElementById('bb_kid_age') ? document.getElementById('bb_kid_age').value : '',
+    document.getElementById('bb_kid_height') ? document.getElementById('bb_kid_height').value : '',
+    document.getElementById('bb_kid_unit') ? document.getElementById('bb_kid_unit').value : 'ft'
+  );
+  var kidBadge = document.getElementById('bb-kid-tier-badge');
+  if (kidBadge) kidBadge.textContent = kidInfo.badgeText;
+
+  var pwdRateEl = document.getElementById('bb_pwd_rate');
+  var pwdRateNum = parseFloat(pwdRateEl ? pwdRateEl.value : '20');
+  var pwdRateStr = Number.isFinite(pwdRateNum) ? String(Number.isInteger(pwdRateNum) ? pwdRateNum : pwdRateNum) : '20';
+  var pwdBadge = document.getElementById('bb-pwd-badge');
+  if (pwdBadge) pwdBadge.textContent = pwdRateStr + '% Off Eligible Guest';
+
+  var preview = document.getElementById('bb-auto-inclusions-preview');
+  if (preview) {
+    var chips = [];
+    if (hasKids && kidInfo.inclusionText) {
+      chips.push({ text: kidInfo.inclusionText, bg: '#fef3c7', color: '#92400e', icon: 'fa-child-reaching' });
+    }
+    if (hasPwd) {
+      chips.push({ text: 'PWD / Senior Citizen Pass (' + pwdRateStr + '% Off)', bg: '#dcfce7', color: '#166534', icon: 'fa-wheelchair' });
+    }
+    preview.innerHTML = '';
+    if (chips.length) {
+      preview.style.display = 'flex';
+      chips.forEach(function(ch) {
+        var span = document.createElement('span');
+        span.style.cssText = 'display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;padding:3px 9px;border-radius:99px;background:' + ch.bg + ';color:' + ch.color + ';';
+        var icon = document.createElement('i');
+        icon.className = 'fa-solid ' + ch.icon;
+        icon.style.fontSize = '10px';
+        span.appendChild(icon);
+        span.appendChild(document.createTextNode(ch.text));
+        preview.appendChild(span);
+      });
+    } else {
+      preview.style.display = 'none';
+    }
+  }
+}
 function resetForm() {
   form.reset();
   form.action = createAction;
@@ -358,6 +501,7 @@ function resetForm() {
   document.getElementById('submit-icon').className = 'fa-solid fa-plus';
   document.getElementById('submit-label').textContent = 'Create Bundle';
   clearErrors();
+  syncBundleBookingPanels();
 }
 function getFormState() {
   return {
@@ -372,6 +516,10 @@ function getFormState() {
     valid_from: document.getElementById('bb_from').value,
     valid_until: document.getElementById('bb_until').value,
     is_active: document.getElementById('bb_active').checked,
+    kid_age: document.getElementById('bb_kid_age') ? document.getElementById('bb_kid_age').value : '',
+    kid_height: document.getElementById('bb_kid_height') ? document.getElementById('bb_kid_height').value : '',
+    kid_height_unit: document.getElementById('bb_kid_unit') ? document.getElementById('bb_kid_unit').value : 'ft',
+    pwd_senior_rate: document.getElementById('bb_pwd_rate') ? document.getElementById('bb_pwd_rate').value : '20',
     booking_inclusions: Array.from(document.querySelectorAll('.bb-booking-check:checked')).map(function(node) { return node.value; }),
     service_ids: Array.from(document.querySelectorAll('.bb-svc-check:checked')).map(function(node) { return node.value; })
   };
@@ -395,6 +543,10 @@ function applyFormState(state) {
   document.getElementById('bb_from').value = state.valid_from || '';
   document.getElementById('bb_until').value = state.valid_until || '';
   document.getElementById('bb_active').checked = state.is_active !== false;
+  if (document.getElementById('bb_kid_age')) document.getElementById('bb_kid_age').value = state.kid_age !== undefined && state.kid_age !== null ? state.kid_age : '';
+  if (document.getElementById('bb_kid_height')) document.getElementById('bb_kid_height').value = state.kid_height !== undefined && state.kid_height !== null ? state.kid_height : '';
+  if (document.getElementById('bb_kid_unit')) document.getElementById('bb_kid_unit').value = (state.kid_height_unit || 'ft') === 'cm' ? 'cm' : 'ft';
+  if (document.getElementById('bb_pwd_rate')) document.getElementById('bb_pwd_rate').value = state.pwd_senior_rate !== undefined && state.pwd_senior_rate !== null ? state.pwd_senior_rate : '20';
   document.querySelectorAll('.bb-booking-check').forEach(function(checkbox) {
     checkbox.checked = (state.booking_inclusions || []).indexOf(checkbox.value) !== -1;
   });
@@ -402,6 +554,7 @@ function applyFormState(state) {
     checkbox.checked = (state.service_ids || []).indexOf(checkbox.value) !== -1;
   });
   if (state.bundle_id) setEditMode(state.bundle_id);
+  syncBundleBookingPanels();
 }
 function openModal(button, bundle) {
   opener = button;
@@ -409,6 +562,8 @@ function openModal(button, bundle) {
   modal.setAttribute('aria-hidden', 'false');
   document.body.classList.add('bundle-modal-open');
   if (bundle) {
+    var kd = bundle.kid_details || {};
+    var pd = bundle.pwd_details || {};
     applyFormState({
       bundle_id: bundle.id,
       name: bundle.name,
@@ -421,9 +576,15 @@ function openModal(button, bundle) {
       valid_from: bundle.valid_from,
       valid_until: bundle.valid_until,
       is_active: bundle.is_active,
+      kid_age: kd.age !== undefined && kd.age !== null ? String(kd.age) : '',
+      kid_height: kd.height_value !== undefined && kd.height_value !== null ? String(kd.height_value) : '',
+      kid_height_unit: kd.height_unit || 'ft',
+      pwd_senior_rate: pd.rate_percent !== undefined && pd.rate_percent !== null ? String(pd.rate_percent) : '20',
       booking_inclusions: bundle.booking_inclusions || [],
       service_ids: (bundle.service_ids || []).map(String)
     });
+  } else {
+    syncBundleBookingPanels();
   }
   initialState = JSON.stringify(getFormState());
   modal.querySelector('.bundle-modal-dialog').focus();
@@ -461,8 +622,16 @@ document.querySelectorAll('.js-edit-bundle').forEach(function(button) {
     var data = button.dataset;
     resetForm();
     var parsedBookings = [];
+    var parsedKidDetails = {};
+    var parsedPwdDetails = {};
     try {
       parsedBookings = data.bookingInclusions ? JSON.parse(data.bookingInclusions) : [];
+    } catch (e) {}
+    try {
+      parsedKidDetails = data.kidDetails ? JSON.parse(data.kidDetails) : {};
+    } catch (e) {}
+    try {
+      parsedPwdDetails = data.pwdDetails ? JSON.parse(data.pwdDetails) : {};
     } catch (e) {}
     openModal(button, {
       id: parseInt(data.bundleId, 10), name: data.name, description: data.description,
@@ -472,9 +641,21 @@ document.querySelectorAll('.js-edit-bundle').forEach(function(button) {
       valid_from: data.validFrom, valid_until: data.validUntil,
       is_active: data.isActive === 'true',
       booking_inclusions: parsedBookings,
+      kid_details: parsedKidDetails,
+      pwd_details: parsedPwdDetails,
       service_ids: data.serviceIds ? data.serviceIds.split(',').map(Number) : []
     });
   });
+});
+document.querySelectorAll('.bb-booking-check').forEach(function(cb) {
+  cb.addEventListener('change', syncBundleBookingPanels);
+});
+['bb_kid_age', 'bb_kid_height', 'bb_kid_unit', 'bb_pwd_rate'].forEach(function(elId) {
+  var node = document.getElementById(elId);
+  if (node) {
+    node.addEventListener('input', syncBundleBookingPanels);
+    node.addEventListener('change', syncBundleBookingPanels);
+  }
 });
 modal.querySelectorAll('[data-modal-close]').forEach(function(button) { button.addEventListener('click', closeModal); });
 document.addEventListener('keydown', function(event) {
