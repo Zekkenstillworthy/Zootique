@@ -252,47 +252,51 @@
             <small class="zf-hint">Leave blank to apply to all services.</small>
           </div>
         </div>
-        <div id="bb-kid-rule-panel" class="bb-contextual-panel" style="display:none; margin-bottom:16px;">
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
-            <span style="font-size:12px; font-weight:800; color:var(--primary,#1a4f32);">
-              <i class="fa-solid fa-child-reaching" style="margin-right:5px;"></i> Kids Booking (Age &amp; Height)
-            </span>
-            <span id="bb-kid-tier-badge" style="font-size:11px; font-weight:700; padding:2px 9px; border-radius:99px; background:#fef3c7; color:#92400e;">Age &amp; Height Tiered</span>
-          </div>
-          <div style="font-size:11px; color:var(--text-muted,#475569); background:#fff; border:1px dashed #cbd5e1; border-radius:8px; padding:6px 10px; margin-bottom:10px; display:flex; flex-wrap:wrap; gap:10px;">
-            <span><strong>Under 3 ft (&lt; 91 cm):</strong> Free Entry</span>
-            <span><strong>3–4 ft (91–122 cm):</strong> 50% Kid Rate</span>
-            <span><strong>Over 4 ft:</strong> Regular Rate</span>
-          </div>
-          <div class="bundle-form-grid" style="grid-template-columns:1fr 1.2fr 100px; margin-bottom:0;">
-            <div>
-              <label class="zf-label" for="bb_kid_age">Age (yrs)</label>
-              <input class="zf-control" id="bb_kid_age" name="kid_age" type="number" min="0" max="17" step="1" placeholder="e.g. 5">
-            </div>
-            <div>
-              <label class="zf-label" for="bb_kid_height">Height</label>
-              <input class="zf-control" id="bb_kid_height" name="kid_height" type="number" min="0.1" step="0.01" placeholder="e.g. 3">
-            </div>
-            <div>
-              <label class="zf-label" for="bb_kid_unit">Unit</label>
-              <select class="zf-control" id="bb_kid_unit" name="kid_height_unit">
-                <option value="ft">ft</option>
-                <option value="cm">cm</option>
-              </select>
-            </div>
-          </div>
-          <small class="zf-hint">When filled, kid age &amp; height (e.g. Age 5, 3 ft) automatically show in Inclusions.</small>
-        </div>
-        <div id="bb-pwd-rule-panel" class="bb-contextual-panel" style="display:none; margin-bottom:16px;">
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
-            <span style="font-size:12px; font-weight:800; color:var(--primary,#1a4f32);">
-              <i class="fa-solid fa-wheelchair" style="margin-right:5px;"></i> PWD / Senior Citizen Discount
-            </span>
+        <div id="bb-pwd-rule-panel" class="bb-contextual-panel" style="margin-bottom:12px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+            <label for="bb_pwd_enabled" style="display:inline-flex; align-items:center; gap:8px; cursor:pointer; font-size:13px; font-weight:700; color:var(--text,#1e293b); margin:0;">
+              <input type="checkbox" id="bb_pwd_enabled" name="pwd_senior_enabled" value="1" style="width:16px; height:16px; accent-color:var(--primary,#1a4f32); cursor:pointer;">
+              <span><i class="fa-solid fa-wheelchair" style="color:var(--primary,#1a4f32); margin-right:5px;"></i> PWD / Senior Citizen Discount</span>
+            </label>
             <span id="bb-pwd-badge" style="font-size:11px; font-weight:700; padding:2px 9px; border-radius:99px; background:#dcfce7; color:#166534;">20% Off Eligible Guest</span>
           </div>
-          <div style="max-width:220px;">
+          <div id="bb-pwd-body" style="display:none; margin-top:10px; max-width:220px;">
             <label class="zf-label" for="bb_pwd_rate">Discount Rate (%)</label>
             <input class="zf-control" id="bb_pwd_rate" name="pwd_senior_rate" type="number" min="0" max="100" step="0.5" value="20">
+          </div>
+        </div>
+        <div id="bb-kid-rule-panel" class="bb-contextual-panel" style="margin-bottom:16px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+            <label for="bb_kids_enabled" style="display:inline-flex; align-items:center; gap:8px; cursor:pointer; font-size:13px; font-weight:700; color:var(--text,#1e293b); margin:0;">
+              <input type="checkbox" id="bb_kids_enabled" name="kids_enabled" value="1" style="width:16px; height:16px; accent-color:var(--primary,#1a4f32); cursor:pointer;">
+              <span><i class="fa-solid fa-child-reaching" style="color:var(--primary,#1a4f32); margin-right:5px;"></i> Kids Booking (Age &amp; Height)</span>
+            </label>
+            <span id="bb-kid-tier-badge" style="font-size:11px; font-weight:700; padding:2px 9px; border-radius:99px; background:#fef3c7; color:#92400e;">Age &amp; Height Tiered</span>
+          </div>
+          <div id="bb-kid-body" style="display:none; margin-top:10px;">
+            <div style="font-size:11px; color:var(--text-muted,#475569); background:#fff; border:1px dashed #cbd5e1; border-radius:8px; padding:6px 10px; margin-bottom:10px; display:flex; flex-wrap:wrap; gap:10px;">
+              <span><strong>Under 3 ft (&lt; 91 cm):</strong> Free Entry</span>
+              <span><strong>3–4 ft (91–122 cm):</strong> 50% Kid Rate</span>
+              <span><strong>Over 4 ft:</strong> Regular Rate</span>
+            </div>
+            <div class="bundle-form-grid" style="grid-template-columns:1fr 1.2fr 100px; margin-bottom:0;">
+              <div>
+                <label class="zf-label" for="bb_kid_age">Age (yrs)</label>
+                <input class="zf-control" id="bb_kid_age" name="kid_age" type="number" min="0" max="17" step="1" placeholder="e.g. 5">
+              </div>
+              <div>
+                <label class="zf-label" for="bb_kid_height">Height</label>
+                <input class="zf-control" id="bb_kid_height" name="kid_height" type="number" min="0.1" step="0.01" placeholder="e.g. 3">
+              </div>
+              <div>
+                <label class="zf-label" for="bb_kid_unit">Unit</label>
+                <select class="zf-control" id="bb_kid_unit" name="kid_height_unit">
+                  <option value="ft">ft</option>
+                  <option value="cm">cm</option>
+                </select>
+              </div>
+            </div>
+            <small class="zf-hint">When filled, kid age &amp; height (e.g. Age 5, 3 ft) automatically show in Inclusions.</small>
           </div>
         </div>
         <div class="bundle-form-grid three">
@@ -441,15 +445,32 @@ function classifyBundleKid(ageVal, heightVal, unitVal) {
   var badgeText = inclusionText ? inclusionText.replace('Kids Pass: ', '') : 'Age & Height Tiered';
   return { inclusionText: inclusionText, badgeText: badgeText };
 }
-function syncBundleBookingPanels() {
-  var checkedBookings = Array.from(document.querySelectorAll('.bb-booking-check:checked')).map(function(n) { return n.value.toLowerCase(); });
-  var hasKids = checkedBookings.some(function(v) { return v.indexOf('kid') !== -1 || v.indexOf('child') !== -1; });
-  var hasPwd = checkedBookings.some(function(v) { return v.indexOf('pwd') !== -1 || v.indexOf('senior') !== -1; });
+function findBookingChip(matchFn) {
+  return Array.from(document.querySelectorAll('.bb-booking-check')).find(function(n) {
+    return matchFn((n.value || '').toLowerCase());
+  }) || null;
+}
+function syncBundleBookingPanels(source) {
+  var kidsChip = findBookingChip(function(v) { return v.indexOf('kid') !== -1 || v.indexOf('child') !== -1; });
+  var pwdChip = findBookingChip(function(v) { return v.indexOf('pwd') !== -1 || v.indexOf('senior') !== -1; });
+  var kidsChk = document.getElementById('bb_kids_enabled');
+  var pwdChk = document.getElementById('bb_pwd_enabled');
 
-  var kidPanel = document.getElementById('bb-kid-rule-panel');
-  var pwdPanel = document.getElementById('bb-pwd-rule-panel');
-  if (kidPanel) kidPanel.style.display = hasKids ? 'block' : 'none';
-  if (pwdPanel) pwdPanel.style.display = hasPwd ? 'block' : 'none';
+  if (source === 'toggle') {
+    if (kidsChip && kidsChk) kidsChip.checked = kidsChk.checked;
+    if (pwdChip && pwdChk) pwdChip.checked = pwdChk.checked;
+  } else {
+    if (kidsChk && kidsChip) kidsChk.checked = kidsChip.checked;
+    if (pwdChk && pwdChip) pwdChk.checked = pwdChip.checked;
+  }
+
+  var hasKids = Boolean((kidsChk && kidsChk.checked) || (kidsChip && kidsChip.checked));
+  var hasPwd = Boolean((pwdChk && pwdChk.checked) || (pwdChip && pwdChip.checked));
+
+  var kidBody = document.getElementById('bb-kid-body');
+  var pwdBody = document.getElementById('bb-pwd-body');
+  if (kidBody) kidBody.style.display = hasKids ? 'block' : 'none';
+  if (pwdBody) pwdBody.style.display = hasPwd ? 'block' : 'none';
 
   var kidInfo = classifyBundleKid(
     document.getElementById('bb_kid_age') ? document.getElementById('bb_kid_age').value : '',
@@ -648,13 +669,19 @@ document.querySelectorAll('.js-edit-bundle').forEach(function(button) {
   });
 });
 document.querySelectorAll('.bb-booking-check').forEach(function(cb) {
-  cb.addEventListener('change', syncBundleBookingPanels);
+  cb.addEventListener('change', function() { syncBundleBookingPanels('chip'); });
+});
+['bb_kids_enabled', 'bb_pwd_enabled'].forEach(function(elId) {
+  var node = document.getElementById(elId);
+  if (node) {
+    node.addEventListener('change', function() { syncBundleBookingPanels('toggle'); });
+  }
 });
 ['bb_kid_age', 'bb_kid_height', 'bb_kid_unit', 'bb_pwd_rate'].forEach(function(elId) {
   var node = document.getElementById(elId);
   if (node) {
-    node.addEventListener('input', syncBundleBookingPanels);
-    node.addEventListener('change', syncBundleBookingPanels);
+    node.addEventListener('input', function() { syncBundleBookingPanels('input'); });
+    node.addEventListener('change', function() { syncBundleBookingPanels('input'); });
   }
 });
 modal.querySelectorAll('[data-modal-close]').forEach(function(button) { button.addEventListener('click', closeModal); });

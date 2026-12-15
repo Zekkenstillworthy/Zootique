@@ -947,6 +947,12 @@ def _bundle_from_request(zoo: Zoo, bundle: BookingBundle | None = None):
 
     has_kids_booking = any('kid' in b.lower() or 'child' in b.lower() for b in selected_bookings)
     has_pwd_booking = any('pwd' in b.lower() or 'senior' in b.lower() for b in selected_bookings)
+    if request.form.get('kids_enabled') == '1' and not has_kids_booking:
+        selected_bookings.append('Kids Pass Booking')
+        has_kids_booking = True
+    if request.form.get('pwd_senior_enabled') == '1' and not has_pwd_booking:
+        selected_bookings.append('PWD / Senior Citizen Pass')
+        has_pwd_booking = True
 
     kid_details = None
     if has_kids_booking:
