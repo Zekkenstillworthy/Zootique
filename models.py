@@ -635,7 +635,8 @@ class Booking(db.Model):
         bundle_items = pb.get('bundle_items') if isinstance(pb.get('bundle_items'), list) else []
         booking_items = pb.get('booking_items') if isinstance(pb.get('booking_items'), list) else []
         service_items = pb.get('service_items') if isinstance(pb.get('service_items'), list) else []
-        has_structured = bool(bundle_items or booking_items or service_items)
+        pass_items = pb.get('passes') if isinstance(pb.get('passes'), list) else []
+        has_structured = bool(bundle_items or booking_items or service_items or pass_items)
 
         if has_structured:
             for item in bundle_items:
@@ -650,6 +651,20 @@ class Booking(db.Model):
                 if isinstance(item, dict) and item.get('name'):
                     g_cnt = int(item.get('participating_guests') or item.get('guests') or 1)
                     _add_inc(f"{item['name']} ({g_cnt} guest{'s' if g_cnt != 1 else ''})")
+            for item in pass_items:
+                if not isinstance(item, dict) or not item.get('name'):
+                    continue
+                try:
+                    quantity = int(item.get('quantity') or 0)
+                    unit_price = float(item.get('unit_price') or 0)
+                    line_total = float(item.get('line_total') or 0)
+                except (TypeError, ValueError):
+                    continue
+                if quantity > 0:
+                    _add_inc(
+                        f"{quantity} × {item['name']} "
+                        f"(₱{unit_price:,.2f} each; ₱{line_total:,.2f} total)"
+                    )
 
         if self.bundle:
             for bi in self.bundle.get_booking_inclusion_list():

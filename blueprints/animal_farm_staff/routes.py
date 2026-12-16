@@ -208,7 +208,13 @@ def my_bookings():
     today_value = datetime.utcnow().date().isoformat()
     today_bookings = [b for b in all_bookings if (b.date or '') == today_value]
     today_guests = sum(int(b.guests or 0) for b in today_bookings if (b.status or '').lower() not in {'cancelled', 'refunded'})
-    daily_capacity = sum(int(s.daily_capacity or 0) for s in Service.query.filter_by(zoo_id=zoo.id).all())
+    daily_capacity = sum(
+        int(s.daily_capacity or 0)
+        for s in Service.query.filter(
+            Service.zoo_id == zoo.id,
+            Service.catalog_type != 'pass',
+        ).all()
+    )
     today_remaining = max(0, daily_capacity - today_guests) if daily_capacity else None
 
     total = len(all_bookings)
@@ -218,7 +224,7 @@ def my_bookings():
 
     services = (
         Service.query
-        .filter_by(zoo_id=zoo.id)
+        .filter(Service.zoo_id == zoo.id, Service.catalog_type != 'pass')
         .order_by(Service.name.asc())
         .all()
     )
@@ -264,6 +270,9 @@ def create_booking():
     service = None
     if service_id_raw and service_id_raw.isdigit():
         service = Service.query.filter_by(id=int(service_id_raw), zoo_id=zoo.id).first()
+        if service and service.catalog_type == 'pass':
+            flash('Zoo passes must be reserved through the visitor pass booking form.', 'error')
+            return redirect(url_for('animal_farm_staff.my_bookings'))
 
     from services.pricing import PricingError, compute_admin_booking_pricing
     try:
@@ -345,6 +354,9 @@ def update_booking(booking_id: str):
         service = Service.query.filter_by(id=int(service_id_raw), zoo_id=zoo.id).first()
         if not service:
             flash('Selected service was not found.', 'error')
+            return redirect(url_for('animal_farm_staff.my_bookings'))
+        if service.catalog_type == 'pass':
+            flash('Zoo passes must be reserved through the visitor pass booking form.', 'error')
             return redirect(url_for('animal_farm_staff.my_bookings'))
 
     from services.pricing import PricingError, compute_admin_booking_pricing
@@ -692,7 +704,11 @@ def save_service():
 
     service = None
     if service_id:
-        service = Service.query.filter_by(id=int(service_id), zoo_id=zoo.id).first()
+        service = Service.query.filter_by(
+            id=int(service_id),
+            zoo_id=zoo.id,
+            catalog_type='service',
+        ).first()
     if not service:
         service = Service(zoo_id=zoo.id, catalog_type='service')
         db.session.add(service)
@@ -725,7 +741,11 @@ def delete_service(service_id: int):
         return redirect(url_for('animal_farm_staff.services_management', tab='list'))
     if not can_edit_feature(zoo, 'services'):
         return paywall_edit_error('Services', required_tier=1)
-    service = Service.query.filter_by(id=service_id, zoo_id=zoo.id).first()
+    service = Service.query.filter_by(
+        id=service_id,
+        zoo_id=zoo.id,
+        catalog_type='service',
+    ).first()
     if not service:
         flash('Service not found.', 'error')
         return redirect(url_for('animal_farm_staff.services_management', tab='list'))

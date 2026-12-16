@@ -584,6 +584,8 @@
     {% for b in bookings %}
     {% set st = (b.status or 'Pending')|lower %}
     {% set booking_img = (b.image_url or (b.service.image_url if b.service else None)) %}
+    {% set booking_breakdown = b.pricing_breakdown or {} %}
+    {% set pass_items = booking_breakdown.get('passes') or [] %}
     <div class="vb-booking-row-item status-{{ st }}" data-status="{{ st }}">
       <!-- Thumbnail -->
       {% if booking_img %}
@@ -604,6 +606,13 @@
               <span>#{{ b.id }}</span>
               <span style="color: var(--vb-forest); font-weight: 700;">{{ b.service_name }}</span>
             </div>
+            {% if pass_items %}
+            <div style="margin:0 0 6px; color:var(--vb-text-muted); font-size:0.78rem;">
+              {% for pass_line in b.get_inclusions_summary().package_inclusions %}
+              <div>{{ pass_line }}</div>
+              {% endfor %}
+            </div>
+            {% endif %}
             <div style="font-family: var(--vb-font-display); font-size: 1.15rem; font-weight: 800; color: var(--vb-forest);">
               {{ b.date }} · {{ b.time }}
             </div>
@@ -622,7 +631,7 @@
             <!-- Action buttons -->
             <div style="margin-top: 0.75rem; display: flex; gap: 0.5rem; justify-content: flex-end; flex-wrap: wrap;">
               {% set payment_st = (b.payment_status or 'unpaid')|lower %}
-              {% if payment_st != 'paid' and st != 'cancelled' %}
+              {% if not pass_items and payment_st != 'paid' and st != 'cancelled' %}
               <a href="{{ url_for('visitor.checkout_booking', booking_id=b.id) }}" class="vb-btn-terracotta" style="font-size: 0.8rem; padding: 0.4rem 0.85rem; border-radius: 8px;">
                 Pay Now
               </a>

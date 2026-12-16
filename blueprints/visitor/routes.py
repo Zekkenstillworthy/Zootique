@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, date, timedelta
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from zoneinfo import ZoneInfo
 import calendar
 from functools import wraps
@@ -439,6 +440,11 @@ def _booking_owner_filter_by_id(user: User, booking_id: str):
     return (Booking.id == booking_id) & (Booking.visitor_name.in_(_booking_owner_aliases(user)))
 
 
+def _is_pass_booking(booking: Booking) -> bool:
+    pricing_breakdown = booking.pricing_breakdown
+    return isinstance(pricing_breakdown, dict) and bool(pricing_breakdown.get("passes"))
+
+
 def _feedback_owner_aliases(user: User) -> set[str]:
     return feedback_aliases_for_user(user)
 
@@ -453,7 +459,9 @@ def home():
         return redirect(url_for("visitor.choose_zoo"))
 
     zoos = Zoo.query.order_by(Zoo.id.asc()).all()
-    services = _maybe_filter_by_selected_zoo(Service.query, Service).order_by(Service.id.asc()).all()
+    services = _maybe_filter_by_selected_zoo(
+        Service.query.filter(Service.catalog_type != "pass"), Service
+    ).order_by(Service.id.asc()).all()
     promotions = _maybe_filter_by_selected_zoo(Promotion.query, Promotion).order_by(Promotion.id.asc()).all()
     events = _maybe_filter_by_selected_zoo(Event.query, Event).order_by(Event.id.asc()).all()
 
@@ -611,7 +619,12 @@ def zoo_detail(zoo_id: int):
         session["selected_zoo_id"] = zoo.id
         session.modified = True
         zoo_animals = Animal.query.filter_by(zoo_id=zoo_id).order_by(Animal.id.asc()).all()
-        zoo_services = Service.query.filter_by(zoo_id=zoo_id).order_by(Service.id.asc()).all()
+        zoo_services = (
+            Service.query
+            .filter(Service.zoo_id == zoo_id, Service.catalog_type != "pass")
+            .order_by(Service.id.asc())
+            .all()
+        )
         registration = EstablishmentRegistration.query.filter_by(zoo_id=zoo_id).order_by(EstablishmentRegistration.id.desc()).first()
         _, _, visiting_hours = get_zoo_visiting_hours(zoo.id, zoo_services)
         return render_template(
@@ -786,6 +799,8 @@ def _parse_structured_booking_selection(mapping, selected_zoo_id: int | None):
         sid_raw = mapping.get("service_id")
         service_id = int(sid_raw) if sid_raw and str(sid_raw).isdigit() else None
         service = db.session.get(Service, service_id) if service_id else None
+        if service and service.catalog_type == "pass":
+            raise PricingError("Zoo passes must be reserved through the pass booking form.")
         guests_raw = mapping.get("guests")
         guests = int(guests_raw) if guests_raw and str(guests_raw).lstrip("-").isdigit() else 1
         return {
@@ -846,7 +861,7 @@ def _parse_structured_booking_selection(mapping, selected_zoo_id: int | None):
     booking_items: list[tuple[Service, int]] = []
     for sid, qty in qty_entries.items():
         svc = services_by_id.get(sid)
-        if not svc or svc.service_status != "Active":
+        if not svc or svc.catalog_type == "pass" or svc.service_status != "Active":
             raise PricingError("One of the selected bookings is no longer available.")
         if selected_zoo_id and svc.zoo_id != selected_zoo_id:
             raise PricingError("Selected booking is not available for your chosen zoo.")
@@ -855,7 +870,7 @@ def _parse_structured_booking_selection(mapping, selected_zoo_id: int | None):
     service_items: list[tuple[Service, int]] = []
     for sid, qty in service_qty_entries.items():
         svc = services_by_id.get(sid)
-        if not svc or svc.service_status != "Active":
+        if not svc or svc.catalog_type == "pass" or svc.service_status != "Active":
             raise PricingError("One of the selected services is no longer available.")
         if selected_zoo_id and svc.zoo_id != selected_zoo_id:
             raise PricingError("Selected service is not available for your chosen zoo.")
@@ -917,6 +932,153 @@ def _parse_structured_booking_selection(mapping, selected_zoo_id: int | None):
         "involved_services": involved_services,
         "bundle_services": bundle_services,
     }
+
+
+@visitor_bp.route("/passes", methods=["GET", "POST"])
+@visitor_login_required
+def pass_booking():
+    user = _current_user()
+    if not user:
+        return _require_visitor_login()
+
+    selected_zoo_id = _selected_zoo_id()
+    zoo = db.session.get(Zoo, selected_zoo_id) if selected_zoo_id else None
+    active_passes = (
+        Service.query
+        .filter_by(
+            zoo_id=selected_zoo_id,
+            catalog_type="pass",
+            service_status="Active",
+        )
+        .order_by(Service.name.asc())
+        .all()
+        if selected_zoo_id else []
+    )
+
+    if request.method == "POST":
+        if not zoo:
+            flash("Select a zoo before booking passes.", "error")
+            return redirect(url_for("visitor.pass_booking"))
+
+        visit_date_raw = (request.form.get("visit_date") or "").strip()
+        try:
+            validate_booking_details(
+                date_value=visit_date_raw,
+                time_value="All Day",
+                guests=1,
+            )
+        except BookingValidationError as exc:
+            flash(str(exc), "error")
+            return redirect(url_for("visitor.pass_booking"))
+
+        quantities: dict[int, int] = {}
+        for field_name in request.form.keys():
+            if not field_name.startswith("pass_qty_"):
+                continue
+            pass_id_raw = field_name[len("pass_qty_"):]
+            values = request.form.getlist(field_name)
+            if not pass_id_raw.isdigit() or len(values) != 1:
+                flash("Pass selection is invalid.", "error")
+                return redirect(url_for("visitor.pass_booking"))
+            quantity_raw = (values[0] or "").strip()
+            if not quantity_raw.isdigit():
+                flash("Pass quantities must be whole numbers of zero or more.", "error")
+                return redirect(url_for("visitor.pass_booking"))
+            quantity = int(quantity_raw)
+            if quantity > 0:
+                quantities[int(pass_id_raw)] = quantity
+
+        if not quantities:
+            flash("Choose at least one pass.", "error")
+            return redirect(url_for("visitor.pass_booking"))
+
+        selected_passes = (
+            Service.query
+            .filter(
+                Service.id.in_(quantities.keys()),
+                Service.zoo_id == selected_zoo_id,
+                Service.catalog_type == "pass",
+                Service.service_status == "Active",
+            )
+            .order_by(Service.id.asc())
+            .all()
+        )
+        if len(selected_passes) != len(quantities):
+            flash("One or more selected passes are no longer available for this zoo.", "error")
+            return redirect(url_for("visitor.pass_booking"))
+
+        total_guests = sum(quantities.values())
+        try:
+            validate_booking_details(
+                date_value=visit_date_raw,
+                time_value="All Day",
+                guests=total_guests,
+            )
+            pass_snapshots = []
+            total = Decimal("0.00")
+            for pass_item in selected_passes:
+                unit_price = Decimal(str(pass_item.price)).quantize(
+                    Decimal("0.01"),
+                    rounding=ROUND_HALF_UP,
+                )
+                if not unit_price.is_finite() or unit_price < 0:
+                    raise ValueError("A selected pass has an invalid price.")
+                quantity = quantities[pass_item.id]
+                line_total = (unit_price * quantity).quantize(
+                    Decimal("0.01"),
+                    rounding=ROUND_HALF_UP,
+                )
+                total += line_total
+                pass_snapshots.append({
+                    "pass_id": pass_item.id,
+                    "name": pass_item.name,
+                    "quantity": quantity,
+                    "unit_price": float(unit_price),
+                    "line_total": float(line_total),
+                })
+            total_float = float(total)
+            if not math.isfinite(total_float):
+                raise ValueError("Pass total is too large to process.")
+        except (BookingValidationError, InvalidOperation, ValueError) as exc:
+            flash(str(exc), "error")
+            return redirect(url_for("visitor.pass_booking"))
+
+        display_name = " + ".join(
+            f"{item['quantity']} × {item['name']}"
+            for item in pass_snapshots
+        )[:100]
+        booking = Booking(
+            id=_generate_booking_id(),
+            user_id=(user.id if _booking_supports_user_id() else None),
+            visitor_name=(user.full_name or user.email),
+            service_id=None,
+            zoo_id=selected_zoo_id,
+            service_name=display_name,
+            date=visit_date_raw,
+            time="All Day",
+            guests=total_guests,
+            status="Pending",
+            amount=total_float,
+            pricing_breakdown={
+                "passes": pass_snapshots,
+                "subtotal": total_float,
+                "total": total_float,
+            },
+            payment_status="unpaid",
+        )
+        db.session.add(booking)
+        db.session.commit()
+
+        flash("Pass booking submitted and is pending zoo confirmation.", "success")
+        return redirect(url_for("visitor.my_reservations"))
+
+    return render_template(
+        "visitor/passes.html",
+        zoo=zoo,
+        passes=active_passes,
+        selected_date=(request.args.get("date") or _site_today().isoformat()),
+        today=_site_today().isoformat(),
+    )
 
 
 @visitor_bp.route("/bookings", methods=["GET", "POST"])
@@ -1007,6 +1169,7 @@ def my_bookings():
         add_ons = Service.query.filter(
             Service.id.in_(add_on_ids),
             Service.zoo_id == target_zoo_id,
+            Service.catalog_type != "pass",
         ).all() if add_on_ids else []
         if any(add_on.service_status != "Active" for add_on in add_ons):
             flash("Coming Soon services cannot be added to a booking.", "error")
@@ -1241,10 +1404,18 @@ def my_bookings():
         )
     notification_bookings = booking_query.all()
     services = _maybe_filter_by_selected_zoo(
-        Service.query.filter(Service.service_status == "Active"), Service
+        Service.query.filter(
+            Service.service_status == "Active",
+            Service.catalog_type != "pass",
+        ),
+        Service,
     ).order_by(Service.name.asc()).all()
     catalog_services = _maybe_filter_by_selected_zoo(
-        Service.query.filter(Service.service_status.in_(("Active", "Coming Soon"))), Service
+        Service.query.filter(
+            Service.service_status.in_(("Active", "Coming Soon")),
+            Service.catalog_type != "pass",
+        ),
+        Service,
     ).order_by(Service.id.asc()).all()
     bundles = [
         b for b in _maybe_filter_by_selected_zoo(BookingBundle.query, BookingBundle)
@@ -1583,7 +1754,11 @@ def booking_quote():
                     "error": f"'{b_obj.name}' is not available for this experience.",
                 }), 422
     add_on_ids = [value for value in request.args.getlist("add_on_ids", type=int) if value]
-    add_ons = Service.query.filter(Service.id.in_(add_on_ids), Service.zoo_id == service.zoo_id).all() if add_on_ids else []
+    add_ons = Service.query.filter(
+        Service.id.in_(add_on_ids),
+        Service.zoo_id == service.zoo_id,
+        Service.catalog_type != "pass",
+    ).all() if add_on_ids else []
     promotion_code = (request.args.get("promotion_code") or "").strip().upper()
     promotion = (
         Promotion.query.filter_by(code=promotion_code, zoo_id=service.zoo_id).first()
@@ -1707,6 +1882,11 @@ def visitor_availability():
             pass
 
     service = db.session.get(Service, service_id) if service_id else None
+    if service and service.catalog_type == "pass":
+        return jsonify({
+            "success": False,
+            "error": "Zoo passes do not use availability time slots.",
+        }), 422
     selected_zoo_id = _selected_zoo_id()
     target_zoo_id = (service.zoo_id if service and service.zoo_id else selected_zoo_id)
     availability_settings = get_availability_settings(target_zoo_id) if target_zoo_id else {
@@ -1714,7 +1894,10 @@ def visitor_availability():
         "max_advance_days": 90,
     }
     reference_service = service or (
-        Service.query.filter_by(zoo_id=target_zoo_id).order_by(Service.id.asc()).first()
+        Service.query
+        .filter(Service.zoo_id == target_zoo_id, Service.catalog_type != "pass")
+        .order_by(Service.id.asc())
+        .first()
         if target_zoo_id else None
     )
     operating_hours = (
@@ -2049,13 +2232,21 @@ def services():
     selected_category = raw_cat if raw_cat in SERVICE_CATEGORY_VALUES else ""
 
     services_query = _maybe_filter_by_selected_zoo(
-        Service.query.filter(Service.service_status.in_(("Active", "Coming Soon"))), Service
+        Service.query.filter(
+            Service.service_status.in_(("Active", "Coming Soon")),
+            Service.catalog_type != "pass",
+        ),
+        Service,
     )
     if selected_category:
         services_query = services_query.filter(Service.category == selected_category)
     all_services = services_query.order_by(Service.id.asc()).all()
     all_zoo_services = _maybe_filter_by_selected_zoo(
-        Service.query.filter(Service.service_status.in_(("Active", "Coming Soon"))), Service
+        Service.query.filter(
+            Service.service_status.in_(("Active", "Coming Soon")),
+            Service.catalog_type != "pass",
+        ),
+        Service,
     ).order_by(Service.id.asc()).all()
     # Load active, currently-valid bundles for the visitor services page
     from datetime import date as _date
@@ -2722,7 +2913,12 @@ def park_info():
     zoo = db.session.get(Zoo, zoo_id)
     if not zoo:
         abort(404)
-    services = Service.query.filter_by(zoo_id=zoo.id).order_by(Service.id.asc()).all()
+    services = (
+        Service.query
+        .filter(Service.zoo_id == zoo.id, Service.catalog_type != "pass")
+        .order_by(Service.id.asc())
+        .all()
+    )
     animals = Animal.query.filter_by(zoo_id=zoo.id).order_by(Animal.id.asc()).all()
     park_rules = ParkRule.query.filter_by(zoo_id=zoo.id).order_by(ParkRule.display_order.asc(), ParkRule.id.asc()).all()
     zones = ZooZone.query.filter_by(zoo_id=zoo.id).order_by(ZooZone.id.asc()).all()
@@ -2923,6 +3119,9 @@ def checkout():
         booking = booking_query.first()
         if not booking:
             abort(404)
+        if _is_pass_booking(booking):
+            flash("Payment is not available for zoo pass bookings in this MVP.", "error")
+            return redirect(url_for("visitor.my_reservations"))
 
         try:
             payment = process_booking_checkout(
@@ -2962,7 +3161,11 @@ def checkout():
     selected_zoo_id = _selected_zoo_id()
     if selected_zoo_id:
         base_query = base_query.filter(Booking.zoo_id == selected_zoo_id)
-    unpaid_bookings = [b for b in base_query.all() if (b.payment_status or "unpaid").lower() != "paid"]
+    unpaid_bookings = [
+        booking for booking in base_query.all()
+        if (booking.payment_status or "unpaid").lower() != "paid"
+        and not _is_pass_booking(booking)
+    ]
 
     booking = None
     if booking_id:
@@ -2972,6 +3175,9 @@ def checkout():
         booking = booking_query.first()
         if not booking:
             abort(404)
+        if _is_pass_booking(booking):
+            flash("Payment is not available for zoo pass bookings in this MVP.", "error")
+            return redirect(url_for("visitor.my_reservations"))
     elif unpaid_bookings:
         booking = unpaid_bookings[0]
 

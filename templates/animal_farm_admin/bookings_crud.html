@@ -1,13 +1,13 @@
 {% extends "base.html" %}
 
-{% block title %}{{ 'Add/Edit Venue' if selected_tab == 'add' else 'Venue List' }} | Animal Farm Admin{% endblock %}
-{% block page_title %}Zoo Venue Management{% endblock %}
+{% block title %}{{ 'Add/Edit Booking' if selected_tab == 'add' else 'Booking List' }} | Animal Farm Admin{% endblock %}
+{% block page_title %}{{ 'Bookings Management' }}{% endblock %}
 
 {% block breadcrumb %}
 <span class="crumb-sep">/</span>
-<span class="crumb-current">Zoo Venues</span>
+<span class="crumb-current">Bookings</span>
 <span class="crumb-sep">/</span>
-<span class="crumb-current" aria-current="page">{{ 'Add/Edit Venue' if selected_tab == 'add' else 'Venue List' }}</span>
+<span class="crumb-current" aria-current="page">{{ 'Add/Edit Booking' if selected_tab == 'add' else 'Booking List' }}</span>
 {% endblock %}
 
 {% block content %}
@@ -19,7 +19,7 @@
 <!-- Success toast -->
 <div class="zf-toast" id="zfToast" role="status" aria-live="polite">
   <i class="fa-solid fa-circle-check"></i>
-  <span id="zfToastMsg">Venue saved successfully.</span>
+  <span id="zfToastMsg">Booking saved successfully.</span>
 </div>
 
 <div style="display:grid; gap:20px;">
@@ -29,12 +29,12 @@
       <a href="{{ url_for('animal_farm_admin.bookings_crud', tab='add') }}"
          class="btn btn-sm {{ 'btn-primary' if active_tab == 'add' else 'btn-ghost' }}"
          style="border-radius:8px; text-decoration:none;">
-        <i class="fa-solid fa-plus-circle"></i> Add Venue
+        <i class="fa-solid fa-plus-circle"></i> Add Booking
       </a>
       <a href="{{ url_for('animal_farm_admin.bookings_crud', tab='list') }}"
          class="btn btn-sm {{ 'btn-primary' if active_tab == 'list' else 'btn-ghost' }}"
          style="border-radius:8px; text-decoration:none;">
-        <i class="fa-solid fa-list"></i> Venue List
+        <i class="fa-solid fa-list"></i> Booking List
       </a>
     </div>
     <a href="{{ url_for('animal_farm_admin.booking_management') }}" class="btn btn-outline btn-sm" style="text-decoration:none;">
@@ -47,7 +47,7 @@
     <div class="zf-form-header">
       <h2 class="zf-form-title">
         <i class="fa-solid fa-landmark"></i>
-        <span id="bookingFormTitleText">{{ 'Edit Venue' if edit_booking_item else 'Add Venue' }}</span>
+        <span id="bookingFormTitleText">{{ 'Edit Booking' if edit_booking_item else 'Add Booking' }}</span>
       </h2>
       <span class="zf-form-badge" id="bookingFormBadge">{{ 'Editing' if edit_booking_item else 'New' }}</span>
     </div>
@@ -68,7 +68,7 @@
                      value="{{ edit_booking_item.name if edit_booking_item else '' }}"
                      placeholder="e.g., Main Sanctuary Pavilion" autocomplete="off" required>
               <span class="zf-error" id="booking_name_error" role="alert">
-                <i class="fa-solid fa-triangle-exclamation"></i> Venue name is required.
+                <i class="fa-solid fa-triangle-exclamation"></i> Booking name is required.
               </span>
             </div>
 
@@ -114,7 +114,7 @@
               <input type="number" id="booking_max_guest_capacity" name="max_guest_capacity" class="zf-control"
                      min="1" value="{{ edit_booking_item.max_guest_capacity if edit_booking_item and edit_booking_item.max_guest_capacity else 50 }}"
                      placeholder="e.g. 50 guests" required>
-              <small class="zf-help">Maximum number of guests allowed at this venue per reservation.</small>
+              <small class="zf-help">Maximum number of guests allowed for this venue or booking per reservation.</small>
               <span class="zf-error" id="booking_capacity_error" role="alert">
                 <i class="fa-solid fa-triangle-exclamation"></i> Maximum guest capacity must be at least 1.
               </span>
@@ -182,10 +182,10 @@
           </div>
           <div class="zf-grid-2">
             <div class="zf-field zf-full">
-              <label class="zf-label" for="booking_description">Venue Inclusions</label>
+              <label class="zf-label" for="booking_description">Inclusion</label>
               <div id="bkAutoInclusionsPreview" style="display:none; flex-wrap:wrap; gap:6px; margin-bottom:8px;"></div>
               <textarea id="booking_description" name="description" class="zf-control" rows="4"
-                        placeholder="List what is included with this venue (one per line), e.g.&#10;Private Pavilion Access&#10;Dedicated Tour Guide">{{ edit_booking_item.description if edit_booking_item and edit_booking_item.description else '' }}</textarea>
+                        placeholder="List what is included in this venue or booking (one per line), e.g.&#10;Private Pavilion Access&#10;Dedicated Tour Guide">{{ edit_booking_item.description if edit_booking_item and edit_booking_item.description else '' }}</textarea>
               <small class="zf-help">Displayed as a clean inclusion checklist for visitors (kid age/height details appear automatically).</small>
             </div>
 
@@ -200,7 +200,7 @@
             <div class="zf-field zf-full">
               <label class="zf-label" for="booking_image_file">Picture</label>
               <div class="zf-upload-box" id="bookingUploadBox">
-                <input type="file" id="booking_image_file" name="image_file" accept="image/jpeg,image/png,image/webp" aria-label="Upload venue picture">
+                <input type="file" id="booking_image_file" name="image_file" accept="image/jpeg,image/png,image/webp" aria-label="Upload booking picture">
                 <div class="zf-upload-idle" id="bookingUploadIdle">
                   <i class="fa-solid fa-cloud-arrow-up"></i>
                   <p class="zf-upload-title"><span>Click to upload</span> or drag and drop</p>
@@ -232,7 +232,7 @@
         <button class="zf-btn-save" id="bookingSubmitBtn" type="submit">
           <span class="zf-spinner"></span>
           <i class="fa-solid fa-floppy-disk zf-save-label"></i>
-          <span class="zf-save-label">{{ 'Update Venue' if edit_booking_item else 'Save Venue' }}</span>
+          <span class="zf-save-label">{{ 'Update Booking' if edit_booking_item else 'Save Booking' }}</span>
         </button>
       </div>
     </form>
@@ -242,11 +242,11 @@
   {% if active_tab == 'list' %}
   <div class="card-panel">
     <div class="card-header">
-      <h2><i class="fa-solid fa-landmark" style="margin-right:8px;"></i> Zoo Venue List — {{ zoo.name }}</h2>
+      <h2><i class="fa-solid fa-landmark" style="margin-right:8px;"></i> Booking List — {{ zoo.name }}</h2>
       <div class="card-header-actions" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
         <span class="badge badge-role">{{ booking_items|length }} Listed</span>
         <a class="btn btn-primary btn-sm" href="{{ url_for('animal_farm_admin.bookings_crud', tab='add') }}" style="text-decoration:none;">
-          <i class="fa-solid fa-plus"></i> Add Venue
+          <i class="fa-solid fa-plus"></i> Add Booking
         </a>
       </div>
     </div>
@@ -314,14 +314,14 @@
                   <a class="btn btn-outline btn-sm" href="{{ url_for('animal_farm_admin.bookings_crud', tab='add', edit_id=b.id) }}" style="text-decoration:none;">
                     <i class="fa-solid fa-pen"></i> Edit
                   </a>
-                  <form method="post" action="{{ url_for('animal_farm_admin.delete_booking_venue', service_id=b.id) }}" style="display:inline;" onsubmit="return confirm('Delete this venue?');">
+                  <form method="post" action="{{ url_for('animal_farm_admin.delete_booking_venue', service_id=b.id) }}" style="display:inline;" onsubmit="return confirm('Delete this booking?');">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button class="btn btn-ghost btn-sm" type="submit"><i class="fa-solid fa-trash"></i> Delete</button>
                   </form>
                 </td>
               </tr>
             {% else %}
-              <tr><td colspan="8" style="color:var(--text-muted);text-align:center;padding:28px;">No venues yet. Click <strong>Add Venue</strong> to list a zoo venue for visitors to reserve.</td></tr>
+              <tr><td colspan="8" style="color:var(--text-muted);text-align:center;padding:28px;">No bookings yet. Click <strong>Add Booking</strong> to add a zoo venue or pass.</td></tr>
             {% endfor %}
           </tbody>
         </table>

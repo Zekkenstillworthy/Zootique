@@ -1010,6 +1010,9 @@
         <p class="vb-hero-desc">Secure park passes, book guided habitat tours, and explore real-time visitor availability.</p>
       </div>
       <div class="vb-hero-actions" style="display:flex;gap:0.6rem;flex-wrap:wrap;align-items:center;">
+        <a href="{{ url_for('visitor.pass_booking') }}" class="vb-btn-outline-warm">
+          <i class="fa-solid fa-ticket"></i> Zoo Passes
+        </a>
         <a href="#vb-select-bookings" class="vb-btn-outline-warm" onclick="if(typeof vbSwitchSelectTab==='function'){vbSwitchSelectTab('services');}">
           <i class="fa-solid fa-compass"></i> Services
         </a>

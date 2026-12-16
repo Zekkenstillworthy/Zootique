@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+
+{% block title %}Book Zoo Passes{% endblock %}
+{% block page_title %}Book Zoo Passes{% endblock %}
+
+{% block content %}
+<div class="container" style="max-width:900px; margin:0 auto; padding:24px 16px;">
+  <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:22px;">
+    <div>
+      <p style="margin:0 0 5px; color:#166534; font-size:12px; font-weight:800; letter-spacing:.08em; text-transform:uppercase;">Zoo Admission</p>
+      <h1 style="margin:0; color:#143823;">Book Passes{% if zoo %} — {{ zoo.name }}{% endif %}</h1>
+      <p style="margin:8px 0 0; color:#64748b;">Choose your visit date and the quantity for each pass. Your total is calculated from current pass prices.</p>
+    </div>
+    <a class="btn btn-outline" href="{{ url_for('visitor.my_bookings') }}" style="text-decoration:none;">
+      <i class="fa-solid fa-arrow-left"></i> Back to Bookings
+    </a>
+  </div>
+
+  {% if not zoo %}
+  <div class="card-panel">
+    <div class="card-body" style="text-align:center; padding:32px;">
+      <i class="fa-solid fa-map-location-dot" style="font-size:28px; color:#64748b;"></i>
+      <h2 style="margin:12px 0 6px;">Choose a zoo first</h2>
+      <p style="color:#64748b;">Select a zoo before viewing and booking its passes.</p>
+      <a class="btn btn-primary" href="{{ url_for('visitor.my_bookings') }}">Choose a Zoo</a>
+    </div>
+  </div>
+  {% elif not passes %}
+  <div class="card-panel">
+    <div class="card-body" style="text-align:center; padding:32px;">
+      <i class="fa-solid fa-ticket" style="font-size:28px; color:#64748b;"></i>
+      <h2 style="margin:12px 0 6px;">No active passes available</h2>
+      <p style="color:#64748b;">This zoo has not published any passes for booking yet.</p>
+    </div>
+  </div>
+  {% else %}
+  <form method="post" action="{{ url_for('visitor.pass_booking') }}" id="passBookingForm">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="card-panel" style="margin-bottom:16px;">
+      <div class="card-body">
+        <label class="zf-label" for="visit_date">Visit Date <span class="zf-req">*</span></label>
+        <input class="zf-control" id="visit_date" name="visit_date" type="date"
+               value="{{ selected_date }}" min="{{ today }}" required style="max-width:320px;">
+      </div>
+    </div>
+
+    <div class="card-panel">
+      <div class="card-header">
+        <h2><i class="fa-solid fa-ticket" style="margin-right:8px;"></i> Available Passes</h2>
+      </div>
+      <div class="card-body" style="display:grid; gap:12px;">
+        {% for pass_item in passes %}
+        <div class="pass-choice" style="display:flex; align-items:center; justify-content:space-between; gap:18px; flex-wrap:wrap; border:1px solid #e2e8f0; border-radius:12px; padding:16px;"
+             data-price="{{ '%.2f'|format(pass_item.price or 0) }}">
+          <div style="flex:1; min-width:220px;">
+            <h3 style="margin:0; color:#143823;">{{ pass_item.name }}</h3>
+            {% if pass_item.description %}
+            <p style="margin:6px 0 0; color:#64748b; white-space:pre-line;">{{ pass_item.description }}</p>
+            {% endif %}
+          </div>
+          <div style="text-align:right;">
+            <strong style="display:block; color:#143823; font-size:18px;">₱{{ '%.2f'|format(pass_item.price or 0) }}</strong>
+            <label for="pass_qty_{{ pass_item.id }}" style="display:block; margin-top:8px; color:#475569; font-size:12px; font-weight:700;">Quantity</label>
+            <input class="zf-control pass-quantity" id="pass_qty_{{ pass_item.id }}"
+                   name="pass_qty_{{ pass_item.id }}" type="number" min="0" step="1" value="0"
+                   inputmode="numeric" style="width:110px; text-align:center;">
+          </div>
+        </div>
+        {% endfor %}
+
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; border-top:1px solid #e2e8f0; padding-top:16px;">
+          <div>
+            <span style="display:block; color:#64748b; font-size:12px; font-weight:700;">Estimated Total</span>
+            <strong id="passBookingTotal" style="color:#143823; font-size:24px;">₱0.00</strong>
+          </div>
+          <button class="btn btn-primary" type="submit" id="submitPassBooking">
+            <i class="fa-solid fa-calendar-check"></i> Submit Pass Booking
+          </button>
+        </div>
+        <p style="margin:0; color:#64748b; font-size:12px;">Your booking will be saved as Pending for zoo confirmation. Payment is not collected in this MVP.</p>
+      </div>
+    </div>
+  </form>
+  {% endif %}
+</div>
+
+{% if zoo and passes %}
+<script>
+(function () {
+  var form = document.getElementById('passBookingForm');
+  var totalEl = document.getElementById('passBookingTotal');
+  var inputs = Array.prototype.slice.call(document.querySelectorAll('.pass-quantity'));
+
+  function updateTotal() {
+    var totalCents = 0;
+    inputs.forEach(function (input) {
+      var quantity = Math.max(0, parseInt(input.value, 10) || 0);
+      var card = input.closest('.pass-choice');
+      var priceCents = Math.round(Number(card.getAttribute('data-price') || 0) * 100);
+      totalCents += quantity * priceCents;
+    });
+    totalEl.textContent = '₱' + (totalCents / 100).toFixed(2);
+  }
+
+  inputs.forEach(function (input) {
+    input.addEventListener('input', updateTotal);
+    input.addEventListener('change', updateTotal);
+  });
+  form.addEventListener('submit', function (event) {
+    var hasPass = inputs.some(function (input) {
+      return Number.isInteger(Number(input.value)) && Number(input.value) > 0;
+    });
+    if (!hasPass) {
+      event.preventDefault();
+      window.alert('Choose at least one pass.');
+    }
+  });
+  updateTotal();
+})();
+</script>
+{% endif %}
+{% endblock %}

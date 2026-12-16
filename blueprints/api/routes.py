@@ -1224,7 +1224,12 @@ def admin_services_list():
     if err:
         return err
 
-    services = Service.query.filter_by(zoo_id=zoo_id).order_by(Service.id.desc()).all()
+    services = (
+        Service.query
+        .filter_by(zoo_id=zoo_id, catalog_type="service")
+        .order_by(Service.id.desc())
+        .all()
+    )
     return jsonify(
         {
             "services": [
@@ -1254,6 +1259,7 @@ def admin_services_create():
         payload = _json_payload()
         service = Service(
             zoo_id=zoo_id,
+            catalog_type="service",
             name=_str_field(payload, "name", required=True),
             price=_float_field(payload, "price", required=True, minimum=0),
             description=_str_field(payload, "description"),
@@ -1274,7 +1280,11 @@ def admin_services_patch(service_id: int):
     if err:
         return err
 
-    service = Service.query.filter_by(id=service_id, zoo_id=zoo_id).first()
+    service = Service.query.filter_by(
+        id=service_id,
+        zoo_id=zoo_id,
+        catalog_type="service",
+    ).first()
     if not service:
         return _error("Service not found.", 404, "not_found")
 
@@ -1303,7 +1313,11 @@ def admin_services_delete(service_id: int):
     if err:
         return err
 
-    service = Service.query.filter_by(id=service_id, zoo_id=zoo_id).first()
+    service = Service.query.filter_by(
+        id=service_id,
+        zoo_id=zoo_id,
+        catalog_type="service",
+    ).first()
     if not service:
         return _error("Service not found.", 404, "not_found")
 
