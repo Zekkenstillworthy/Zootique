@@ -254,7 +254,10 @@ class BookingBundlesUiTestCase(unittest.TestCase):
 
         res_add = self.client.get("/animal-farm-admin/bookings/manage?tab=add")
         self.assertEqual(res_add.status_code, 200)
-        self.assertIn('id="booking_image_url"', res_add.get_data(as_text=True))
+        venue_form_html = res_add.get_data(as_text=True)
+        self.assertIn('id="booking_image_url"', venue_form_html)
+        self.assertIn("Add Venue", venue_form_html)
+        self.assertIn("Visitor Reservations", venue_form_html)
 
         venue_name = f"Sanctuary Pavilion {secrets.token_hex(2)}"
         image_url = "https://images.example.test/venues/sanctuary-pavilion.jpg"

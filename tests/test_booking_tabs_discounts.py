@@ -89,8 +89,8 @@ class BookingTabsAndDiscountsTestCase(unittest.TestCase):
         res_add = self.client.get("/animal-farm-admin/bookings?tab=add")
         self.assertEqual(res_add.status_code, 200)
         html_add = res_add.get_data(as_text=True)
-        self.assertIn("Add Booking", html_add)
-        self.assertIn("Booking List", html_add)
+        self.assertIn("Add Reservation", html_add)
+        self.assertIn("Visitor Reservations", html_add)
         self.assertIn("PWD / Senior Citizen Discount", html_add)
         self.assertIn("Kids Booking (Age &amp; Height)", html_add)
 

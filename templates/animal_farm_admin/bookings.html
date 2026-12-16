@@ -2,14 +2,14 @@
 {% from "components/_admin_booking_discount_kids.html" import guest_discount_and_kids_panel, guest_discount_and_kids_assets %}
 {% from "components/_booking_inclusions.html" import render_booking_inclusions_cell %}
 
-{% block title %}Booking Management | Animal Farm Admin{% endblock %}
-{% block page_title %}Booking Management{% endblock %}
+{% block title %}Visitor Reservations | Animal Farm Admin{% endblock %}
+{% block page_title %}Visitor Reservations{% endblock %}
 
 {% block breadcrumb %}
 <span class="crumb-sep">/</span>
 <span class="crumb-current">Bookings</span>
 <span class="crumb-sep">/</span>
-<span class="crumb-current" aria-current="page">Booking Management</span>
+<span class="crumb-current" aria-current="page">Visitor Reservations</span>
 {% endblock %}
 
 {% block content %}
@@ -68,12 +68,12 @@
         </div>
 
         <div class="zf-section">
-          <div class="zf-section-label"><i class="fa-solid fa-box-open"></i> Booking / Service, Discounts &amp; Kids Age/Height</div>
+          <div class="zf-section-label"><i class="fa-solid fa-box-open"></i> Zoo Venue / Activity, Discounts &amp; Kids Age/Height</div>
           <div class="zf-grid-2">
             <div class="zf-field zf-full">
-              <label class="zf-label" for="addBookingService">Booking Venue / Service Package</label>
+              <label class="zf-label" for="addBookingService">Zoo Venue / Activity</label>
               <select name="service_id" id="addBookingService" class="zf-control">
-                <option value="">-- Select booking or service package --</option>
+                <option value="">-- Select venue or activity --</option>
                 {% for s in services %}
                 <option value="{{ s.id }}" data-price="{{ s.price or 0 }}">{{ s.name }} (₱{{ '%.2f'|format(s.price or 0) }})</option>
                 {% endfor %}
@@ -167,7 +167,7 @@
 
   <div class="card-panel">
     <div class="card-header">
-      <h2><i class="fa-solid fa-calendar-check" style="margin-right:8px;"></i> Booking Management</h2>
+      <h2><i class="fa-solid fa-calendar-check" style="margin-right:8px;"></i> Visitor Reservations</h2>
       <div class="card-header-actions" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
         <span class="badge badge-role">{{ bookings|length }} Shown</span>
         <a class="btn btn-outline btn-sm" href="{{ url_for('animal_farm_admin.booking_management') }}">Reset Filters</a>
@@ -207,7 +207,7 @@
             <tr>
               <th style="width:70px; padding-left:16px;">Cover</th>
               <th>Visitor</th>
-              <th>Booking / Service</th>
+              <th>Zoo Venue / Activity</th>
               <th>Schedule</th>
               <th>Guests</th>
               <th>Inclusions</th>
