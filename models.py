@@ -284,10 +284,64 @@ class Service(db.Model):
     slot_duration_minutes = db.Column(db.Integer, nullable=True, default=60)
     daily_capacity = db.Column(db.Integer, nullable=True, default=50)
     slot_capacity = db.Column(db.Integer, nullable=True, default=15)
+    catalog_type = db.Column(db.String(20), nullable=False, server_default='service', default='service')
+    guest_rules = db.Column(db.JSON, nullable=True)
     bundles = db.relationship('BookingBundle', back_populates='service', cascade='all, delete-orphan', lazy=True)
 
+    @property
+    def is_booking_venue(self) -> bool:
+        return (self.catalog_type or 'service').strip().lower() == 'booking'
+
+    def get_kid_details(self) -> dict | None:
+        rules = self.guest_rules if isinstance(self.guest_rules, dict) else {}
+        kid_raw = rules.get('kids')
+        if not isinstance(kid_raw, dict):
+            return None
+        formatted = _format_kid_profile(kid_raw, prefix='Kids Booking')
+        result = dict(kid_raw)
+        if formatted['metrics']:
+            result['label'] = formatted['label']
+        elif kid_raw.get('enabled'):
+            result['label'] = 'Kids Booking (Age & Height Tiered)'
+        else:
+            return None
+        return result
+
+    def get_pwd_details(self) -> dict | None:
+        rules = self.guest_rules if isinstance(self.guest_rules, dict) else {}
+        pwd_raw = rules.get('pwd_senior')
+        if not isinstance(pwd_raw, dict) or not pwd_raw.get('enabled'):
+            return None
+        rate_str = _format_metric_number(pwd_raw.get('rate_percent', 20)) or '20'
+        result = dict(pwd_raw)
+        result['label'] = f"PWD / Senior Citizen Discount ({rate_str}% Off)"
+        return result
+
     def get_inclusion_items(self) -> list[str]:
-        return _parse_inclusion_items(self.description)
+        items: list[str] = []
+        seen: set[str] = set()
+
+        def _append_unique(text: str) -> None:
+            cleaned = (text or '').strip()
+            if not cleaned:
+                return
+            key = cleaned.lower()
+            if key in seen:
+                return
+            seen.add(key)
+            items.append(cleaned)
+
+        kid_details = self.get_kid_details()
+        if kid_details and kid_details.get('label'):
+            _append_unique(kid_details['label'])
+
+        pwd_details = self.get_pwd_details()
+        if pwd_details and pwd_details.get('label'):
+            _append_unique(pwd_details['label'])
+
+        for line in _parse_inclusion_items(self.description):
+            _append_unique(line)
+        return items
 
 
 class BookingBundle(db.Model):
@@ -416,6 +470,9 @@ class BookingBundle(db.Model):
             svc_name = (getattr(svc, 'name', None) or '').lower()
             svc_cat = (getattr(svc, 'category', None) or '').lower()
             for inc in booking_inclusions:
+                if inc == svc_name:
+                    matched.add(int(svc_id))
+                    break
                 if 'adult' in inc and 'adult' in svc_name:
                     matched.add(int(svc_id))
                     break

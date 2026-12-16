@@ -185,6 +185,7 @@ class BookingBundlesUiTestCase(unittest.TestCase):
         res_add = self.client.get("/animal-farm-admin/services?tab=add")
         self.assertEqual(res_add.status_code, 200)
         html_add = res_add.get_data(as_text=True)
+        self.assertIn('id="service_image_url"', html_add)
         self.assertIn(">Inclusion</label>", html_add)
         for cat in (
             "Animal Interaction",
@@ -206,6 +207,7 @@ class BookingBundlesUiTestCase(unittest.TestCase):
                 "service_status": "Active",
                 "max_guest_capacity": "20",
                 "description": "15-minute guided pony ride\nSafety helmet included",
+                "image_url": "https://images.example.test/activities/pony-ride.jpg",
             },
             follow_redirects=False,
         )
@@ -218,10 +220,14 @@ class BookingBundlesUiTestCase(unittest.TestCase):
                 self.assertIsNotNone(saved)
                 created_id = saved.id
                 self.assertEqual(saved.category, "Animal Interaction")
+                self.assertEqual(saved.image_url, "https://images.example.test/activities/pony-ride.jpg")
                 self.assertEqual(
                     saved.get_inclusion_items(),
                     ["15-minute guided pony ride", "Safety helmet included"],
                 )
+
+            res_edit = self.client.get(f"/animal-farm-admin/services?tab=add&edit_id={created_id}")
+            self.assertIn("https://images.example.test/activities/pony-ride.jpg", res_edit.get_data(as_text=True))
 
             self._login(self.visitor_id, "visitor")
             res_match = self.client.get("/visitor/services?category=Animal+Interaction")
@@ -241,6 +247,75 @@ class BookingBundlesUiTestCase(unittest.TestCase):
                     row = db.session.get(Service, created_id)
                     if row:
                         db.session.delete(row)
+                        db.session.commit()
+
+    def test_booking_venue_catalog_accepts_image_url_without_changing_reservations(self):
+        self._login(self.admin_id, "zoo_admin")
+
+        res_add = self.client.get("/animal-farm-admin/bookings/manage?tab=add")
+        self.assertEqual(res_add.status_code, 200)
+        self.assertIn('id="booking_image_url"', res_add.get_data(as_text=True))
+
+        venue_name = f"Sanctuary Pavilion {secrets.token_hex(2)}"
+        image_url = "https://images.example.test/venues/sanctuary-pavilion.jpg"
+        res_save = self.client.post(
+            "/animal-farm-admin/bookings/catalog/save",
+            data={
+                "csrf_token": "test-csrf-token",
+                "name": venue_name,
+                "price": "1200",
+                "category": "Venue Rental",
+                "service_status": "Active",
+                "max_guest_capacity": "40",
+                "image_url": image_url,
+            },
+            follow_redirects=False,
+        )
+        self.assertIn(res_save.status_code, (302, 303))
+
+        catalog_id = None
+        try:
+            with self.app.app_context():
+                venue = Service.query.filter_by(zoo_id=self.zoo_id, name=venue_name).first()
+                self.assertIsNotNone(venue)
+                catalog_id = venue.id
+                self.assertEqual(venue.catalog_type, "booking")
+                self.assertEqual(venue.image_url, image_url)
+
+            res_edit = self.client.get(
+                f"/animal-farm-admin/bookings/manage?tab=add&edit_id={catalog_id}"
+            )
+            self.assertIn(image_url, res_edit.get_data(as_text=True))
+
+            invalid_venue_name = f"Invalid URL Venue {secrets.token_hex(2)}"
+            res_invalid = self.client.post(
+                "/animal-farm-admin/bookings/catalog/save",
+                data={
+                    "csrf_token": "test-csrf-token",
+                    "name": invalid_venue_name,
+                    "price": "100",
+                    "category": "Venue Rental",
+                    "service_status": "Active",
+                    "max_guest_capacity": "20",
+                    "image_url": "javascript:alert(1)",
+                },
+                follow_redirects=True,
+            )
+            self.assertEqual(res_invalid.status_code, 200)
+            self.assertIn("Image URL must be a valid HTTP or HTTPS URL.", res_invalid.get_data(as_text=True))
+            with self.app.app_context():
+                self.assertIsNone(Service.query.filter_by(zoo_id=self.zoo_id, name=invalid_venue_name).first())
+
+            res_reservation = self.client.get("/animal-farm-admin/bookings?tab=add")
+            reservation_html = res_reservation.get_data(as_text=True)
+            self.assertIn("Visitor Name", reservation_html)
+            self.assertNotIn('id="booking_image_url"', reservation_html)
+        finally:
+            if catalog_id:
+                with self.app.app_context():
+                    venue = db.session.get(Service, catalog_id)
+                    if venue:
+                        db.session.delete(venue)
                         db.session.commit()
 
     def test_bundle_kids_age_5_3ft_and_pwd_show_in_inclusions(self):

@@ -10,6 +10,17 @@ SERVICE_CATEGORIES = (
 
 SERVICE_CATEGORY_VALUES = tuple(value for value, _ in SERVICE_CATEGORIES)
 
+BOOKING_VENUE_CATEGORIES = (
+    ("Admission & Passes", "Admission & Passes"),
+    ("Venue Rental", "Venue Rental"),
+    ("Guided Tour Venue", "Guided Tour Venue"),
+    ("Animal Pavilion", "Animal Pavilion"),
+    ("VIP Area", "VIP Area"),
+    ("Function Hall", "Function Hall"),
+)
+
+BOOKING_VENUE_CATEGORY_VALUES = tuple(value for value, _ in BOOKING_VENUE_CATEGORIES)
+
 PROMOTION_CATEGORIES = (
     ("Animal Interaction", "Animal Interaction"),
     ("Guided Tours", "Guided Tours"),
@@ -42,9 +53,11 @@ BOOKING_PASS_NAME_KEYWORDS = (
 
 
 def is_booking_pass_service(svc) -> bool:
-    """Return True when a Service name represents an admission/pass/ticket booking option."""
+    """Return True when a Service row is a booking/venue offering or legacy pass/ticket item."""
     if not svc:
         return False
+    if (getattr(svc, "catalog_type", None) or "service").strip().lower() == "booking":
+        return True
     name = (getattr(svc, "name", None) or "").strip().lower()
     if not name:
         return False
@@ -76,12 +89,17 @@ def promotion_target_options(zoo, *, edit_promotion=None) -> dict:
 
     promo_services = (
         Service.query
-        .filter_by(zoo_id=zoo.id, service_status="Active")
+        .filter_by(zoo_id=zoo.id, service_status="Active", catalog_type="service")
         .order_by(Service.name.asc())
         .all()
     )
 
-    booking_services: list[Service] = []
+    booking_services: list[Service] = (
+        Service.query
+        .filter_by(zoo_id=zoo.id, service_status="Active", catalog_type="booking")
+        .order_by(Service.name.asc())
+        .all()
+    )
     booking_labels: list[str] = []
 
     # Preserve legacy/inactive target on edit only if that promotion already saved one

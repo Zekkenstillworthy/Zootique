@@ -86,7 +86,7 @@ class BookingTabsAndDiscountsTestCase(unittest.TestCase):
     def test_admin_add_and_list_tabs_with_pwd_and_kids(self):
         self._login_session(self.admin_id, "zoo_admin", "test_booking_admin@example.com")
 
-        res_add = self.client.get("/animal-farm-admin/bookings/manage?tab=add")
+        res_add = self.client.get("/animal-farm-admin/bookings?tab=add")
         self.assertEqual(res_add.status_code, 200)
         html_add = res_add.get_data(as_text=True)
         self.assertIn("Add Booking", html_add)
@@ -134,7 +134,7 @@ class BookingTabsAndDiscountsTestCase(unittest.TestCase):
             self.assertEqual(booking.pricing_breakdown["kids"]["profiles"][0]["tier"], "infant_free")
             self.assertEqual(booking.pricing_breakdown["kids"]["profiles"][0]["height_ft"], 2.5)
 
-        res_list = self.client.get("/animal-farm-admin/bookings/manage?tab=list")
+        res_list = self.client.get("/animal-farm-admin/bookings?tab=list")
         self.assertEqual(res_list.status_code, 200)
         html_list = res_list.get_data(as_text=True)
         self.assertIn(marker, html_list)
@@ -191,7 +191,7 @@ class BookingTabsAndDiscountsTestCase(unittest.TestCase):
 
         # Admin Booking List + Booking Management
         for admin_url in (
-            "/animal-farm-admin/bookings/manage?tab=list",
+            "/animal-farm-admin/bookings?tab=list",
             "/animal-farm-admin/bookings",
         ):
             res_admin = self.client.get(admin_url)

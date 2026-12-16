@@ -639,11 +639,11 @@ def services_management():
     if not zoo:
         flash('No zoo assigned.', 'error')
         return redirect(url_for('animal_farm_staff.dashboard'))
-    services = Service.query.filter_by(zoo_id=zoo.id).order_by(Service.id.desc()).all()
+    services = Service.query.filter_by(zoo_id=zoo.id, catalog_type='service').order_by(Service.id.desc()).all()
     edit_id = request.args.get('edit_id', type=int)
     edit_service = None
     if edit_id:
-        edit_service = Service.query.filter_by(id=edit_id, zoo_id=zoo.id).first()
+        edit_service = Service.query.filter_by(id=edit_id, zoo_id=zoo.id, catalog_type='service').first()
     return render_template(
         'animal_farm_admin/services.html',
         zoo=zoo,
@@ -694,8 +694,10 @@ def save_service():
     if service_id:
         service = Service.query.filter_by(id=int(service_id), zoo_id=zoo.id).first()
     if not service:
-        service = Service(zoo_id=zoo.id)
+        service = Service(zoo_id=zoo.id, catalog_type='service')
         db.session.add(service)
+
+    service.catalog_type = 'service'
 
     service.name = name
     service.price = price

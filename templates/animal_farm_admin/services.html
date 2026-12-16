@@ -127,6 +127,14 @@
             </div>
 
             <div class="zf-field zf-full">
+              <label class="zf-label" for="service_image_url">Image from URL</label>
+              <input type="text" id="service_image_url" name="image_url" class="zf-control"
+                     value="{{ edit_service.image_url if edit_service and edit_service.image_url and (edit_service.image_url.startswith('http://') or edit_service.image_url.startswith('https://')) else '' }}"
+                     placeholder="https://example.com/zoo-activity.jpg" inputmode="url" autocomplete="url">
+              <small class="zf-help">Paste a direct HTTP or HTTPS image link for this activity. An uploaded file takes priority.</small>
+            </div>
+
+            <div class="zf-field zf-full">
               <label class="zf-label" for="service_image_file">Picture</label>
               <div class="zf-upload-box" id="serviceUploadBox">
                 <input type="file" id="service_image_file" name="image_file"
@@ -238,7 +246,7 @@
                 </td>
                 <td>
                   <button class="btn btn-outline btn-sm" type="button"
-                      {% if not can_edit_feature('services') %}disabled title="Active subscription required to edit" style="opacity:0.5; cursor:not-allowed;"                      {% else %}onclick='fillServiceForm({{ s.id|tojson }}, {{ s.name|tojson }}, {{ (s.price or 0)|tojson }}, {{ (s.description or "")|tojson }}, {{ (s.category or "")|tojson }}, {{ (s.service_status or "")|tojson }}, {{ (s.max_guest_capacity or 50)|tojson }})'{% endif %}>
+                      {% if not can_edit_feature('services') %}disabled title="Active subscription required to edit" style="opacity:0.5; cursor:not-allowed;"                      {% else %}onclick='fillServiceForm({{ s.id|tojson }}, {{ s.name|tojson }}, {{ (s.price or 0)|tojson }}, {{ (s.description or "")|tojson }}, {{ (s.category or "")|tojson }}, {{ (s.service_status or "")|tojson }}, {{ (s.max_guest_capacity or 50)|tojson }}, {{ (s.image_url or "")|tojson }})'{% endif %}>
                     <i class="fa-solid fa-pen"></i> Edit
                   </button>
                   <form method="post" action="{{ url_for(bp ~ '.delete_service', service_id=s.id) }}" style="display:inline;" onsubmit="return confirm('Delete this service?');">
@@ -270,7 +278,7 @@
     if (labelEl) labelEl.textContent = editing ? 'Update Service'  : 'Save Service';
   }
 
-  window.fillServiceForm = function(id, name, price, description, category, svcStatus, maxGuestCapacity) {
+  window.fillServiceForm = function(id, name, price, description, category, svcStatus, maxGuestCapacity, imageUrl) {
     var form = document.getElementById('serviceForm');
     if (!form) {
       window.location.href = "{{ url_for(bp ~ '.services_management', tab='add') }}&edit_id=" + id;
@@ -280,6 +288,7 @@
     document.getElementById('service_name').value = name || '';
     document.getElementById('service_price').value = price || '';
     document.getElementById('service_description').value = description || '';
+    document.getElementById('service_image_url').value = imageUrl && /^https?:\/\//i.test(imageUrl) ? imageUrl : '';
 
     var catSel = document.getElementById('service_category');
     if (catSel) {
@@ -426,7 +435,8 @@
       {{ (edit_service.description or "")|tojson }},
       {{ (edit_service.category or "")|tojson }},
       {{ (edit_service.service_status or "")|tojson }},
-      {{ (edit_service.max_guest_capacity or 50)|tojson }}
+      {{ (edit_service.max_guest_capacity or 50)|tojson }},
+      {{ (edit_service.image_url or "")|tojson }}
     );
   });
   {% endif %}

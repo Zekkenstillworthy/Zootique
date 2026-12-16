@@ -6,6 +6,7 @@ import json
 import os
 import re
 import secrets
+from urllib.parse import urlsplit
 from sqlalchemy import or_, func
 
 from flask import Blueprint, abort, current_app, flash, jsonify, make_response, redirect, render_template, request, session, url_for
@@ -54,6 +55,8 @@ from services.subscription_guard import FEATURE_TIERS
 from services.subscription_guard import feature_limit, limit_allows, feature_required_tier
 from services.subscription_catalog import plan_context, resolve_tier_level, sort_plans
 from services.service_catalog import (
+    BOOKING_VENUE_CATEGORIES,
+    BOOKING_VENUE_CATEGORY_VALUES,
     PROMOTION_CATEGORIES,
     PROMOTION_CATEGORY_VALUES,
     SERVICE_CATEGORIES,
@@ -512,10 +515,145 @@ def save_layout():
 
 def _booking_redirect_target() -> str:
     next_view = (request.form.get('next') or request.args.get('next') or '').strip().lower()
-    if next_view == 'crud':
+    if next_view in {'management', 'crud'}:
         tab = (request.form.get('tab') or request.args.get('tab') or 'list').strip().lower()
-        return url_for('animal_farm_admin.bookings_crud', tab=tab if tab in {'add', 'list'} else 'list')
+        return url_for('animal_farm_admin.booking_management', tab=tab if tab in {'add', 'list'} else 'list')
     return url_for('animal_farm_admin.booking_management')
+
+
+def _parse_catalog_guest_rules() -> tuple[dict | None, str | None]:
+    """Parse optional PWD/Senior Discount and Kids Age/Height eligibility rules for a booking venue."""
+    pwd_enabled = (request.form.get('pwd_senior_enabled') or '').strip().lower() in {'1', 'true', 'on', 'yes'}
+    kids_enabled = (request.form.get('kids_enabled') or '').strip().lower() in {'1', 'true', 'on', 'yes'}
+    rules: dict = {}
+
+    if pwd_enabled:
+        raw_rate = (request.form.get('pwd_senior_rate') or '20').strip()
+        try:
+            pwd_rate = float(raw_rate or 20)
+        except ValueError:
+            return None, 'PWD / Senior discount rate must be numeric.'
+        if pwd_rate < 0 or pwd_rate > 100:
+            return None, 'PWD / Senior discount rate must be between 0% and 100%.'
+        rules['pwd_senior'] = {'enabled': True, 'rate_percent': pwd_rate}
+
+    if kids_enabled:
+        raw_age = (request.form.get('kid_age') or '').strip()
+        raw_height = (request.form.get('kid_height') or '').strip()
+        raw_unit = (request.form.get('kid_height_unit') or 'ft').strip().lower()
+        kid_entry: dict = {'enabled': True}
+        if raw_age or raw_height:
+            from services.pricing import PricingError, classify_kid_guest
+            try:
+                classified = classify_kid_guest(
+                    age=(float(raw_age) if raw_age != '' else None),
+                    height_value=(float(raw_height) if raw_height != '' else None),
+                    height_unit=raw_unit or 'ft',
+                )
+            except ValueError:
+                return None, 'Kid age and height must be numeric.'
+            except PricingError as exc:
+                return None, str(exc)
+            kid_entry.update(classified)
+        rules['kids'] = kid_entry
+
+    return (rules or None), None
+
+
+def _is_valid_catalog_image_url(value: str) -> bool:
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+        return (
+            parsed.scheme.lower() in {'http', 'https'}
+            and bool(parsed.hostname)
+            and not any(character.isspace() for character in value)
+            and (port is None or 0 <= port <= 65535)
+            and parsed.username is None
+            and parsed.password is None
+        )
+    except ValueError:
+        return False
+
+
+def _save_catalog_entry(
+    zoo: Zoo,
+    *,
+    catalog_type: str,
+    category_values: tuple[str, ...],
+    item_label: str,
+    redirect_endpoint: str,
+):
+    """Create or update a Venue/Booking ('booking') or Activity/Service ('service') catalog entry."""
+    item_id = request.form.get('service_id') or request.form.get('booking_item_id')
+    name = (request.form.get('name') or '').strip()
+    price_raw = (request.form.get('price') or '').strip()
+    category = (request.form.get('category') or '').strip() or None
+    service_status = (request.form.get('service_status') or '').strip()
+    max_guest_capacity = request.form.get('max_guest_capacity', type=int)
+    description = (request.form.get('description') or '').strip() or None
+    image_file = request.files.get('image_file')
+    image_url = (request.form.get('image_url') or '').strip()
+
+    if not name:
+        flash(f'{item_label} name is required.', 'error')
+        return redirect(url_for(redirect_endpoint, tab='list'))
+    try:
+        price = float(price_raw)
+    except Exception:
+        flash('Price must be a number.', 'error')
+        return redirect(url_for(redirect_endpoint, tab='list'))
+    if price < 0:
+        flash('Price cannot be negative.', 'error')
+        return redirect(url_for(redirect_endpoint, tab='list'))
+    if not service_status or service_status not in SERVICE_STATUSES:
+        flash(f'Please select a valid {item_label.lower()} status.', 'error')
+        return redirect(url_for(redirect_endpoint, tab='list'))
+    if max_guest_capacity is None or max_guest_capacity < 1:
+        flash('Maximum guest capacity must be at least 1.', 'error')
+        return redirect(url_for(redirect_endpoint, tab='list'))
+    if category and category not in category_values:
+        flash(f'Please select a valid {item_label.lower()} category.', 'error')
+        return redirect(url_for(redirect_endpoint, tab='list'))
+
+    guest_rules = None
+    if catalog_type == 'booking':
+        guest_rules, rule_err = _parse_catalog_guest_rules()
+        if rule_err:
+            flash(rule_err, 'error')
+            return redirect(url_for(redirect_endpoint, tab='add'))
+
+    service = None
+    if item_id and str(item_id).strip().isdigit():
+        service = Service.query.filter_by(id=int(item_id), zoo_id=zoo.id).first()
+    if not service:
+        service = Service(zoo_id=zoo.id, catalog_type=catalog_type)
+        db.session.add(service)
+
+    service.catalog_type = catalog_type
+    service.name = name
+    service.price = price
+    service.category = category
+    service.service_status = service_status
+    service.max_guest_capacity = max_guest_capacity
+    service.description = description
+    if catalog_type == 'booking':
+        service.guest_rules = guest_rules
+
+    if image_file and image_file.filename:
+        uploaded_url = _save_uploaded_image(image_file, 'service_images')
+        if not uploaded_url:
+            return redirect(url_for(redirect_endpoint, tab='list'))
+        service.image_url = uploaded_url
+    elif image_url:
+        if not _is_valid_catalog_image_url(image_url):
+            flash('Image URL must be a valid HTTP or HTTPS URL.', 'error')
+            return redirect(url_for(redirect_endpoint, tab='add'))
+        service.image_url = image_url
+
+    db.session.commit()
+    flash(f'{item_label} saved.', 'success')
+    return redirect(url_for(redirect_endpoint, tab='list'))
 
 
 @animal_farm_admin_bp.route('/bookings/manage')
@@ -529,66 +667,57 @@ def bookings_crud():
     if selected_tab not in {'add', 'list'}:
         selected_tab = 'list'
 
-    checked_in_scans = BookingTicketScan.query.filter_by(zoo_id=zoo.id, result='checked_in').all()
-    checked_in_ids = {s.booking_id for s in checked_in_scans if s.booking_id}
-
-    all_bookings = (
-        Booking.query
-        .filter_by(zoo_id=zoo.id)
-        .order_by(Booking.created_at.desc())
-        .limit(300)
+    booking_items = (
+        Service.query
+        .filter_by(zoo_id=zoo.id, catalog_type='booking')
+        .order_by(Service.id.desc())
         .all()
     )
-    for b in all_bookings:
-        b._is_checked_in = b.id in checked_in_ids
-
-    status_filter = (request.args.get('status') or '').strip()
-    search_query = (request.args.get('q') or '').strip()
-    valid_statuses = ['Pending', 'Confirmed', 'Paid', 'Unpaid', 'Checked in', 'Finished', 'Cancelled']
-    selected_status = next((s for s in valid_statuses if s.lower() == status_filter.lower()), '')
-
-    filtered = []
-    for b in all_bookings:
-        raw_st = (b.status or 'Pending').strip()
-        if selected_status:
-            if selected_status.lower() in {'pending', 'confirmed'} and raw_st.lower() != selected_status.lower():
-                continue
-            elif selected_status.lower() not in {'pending', 'confirmed'} and b.derived_status.lower() != selected_status.lower():
-                continue
-        if search_query:
-            needle = search_query.lower()
-            haystack = ' '.join([
-                b.id or '',
-                b.visitor_name or '',
-                b.service_name or (b.service.name if b.service else ''),
-                b.date or '',
-            ]).lower()
-            if needle not in haystack:
-                continue
-        filtered.append(b)
-
-    services = Service.query.filter_by(zoo_id=zoo.id).order_by(Service.name.asc()).all()
-    staff_members = User.query.filter_by(zoo_id=zoo.id, role='zoo_staff', status='active').order_by(User.full_name.asc()).all()
-
-    total_count = len(all_bookings)
-    confirmed_count = sum(1 for b in all_bookings if (b.status or '').strip().lower() == 'confirmed')
-    pending_count = sum(1 for b in all_bookings if (b.status or '').strip().lower() == 'pending')
-    completed_or_cancelled = sum(1 for b in all_bookings if (b.status or '').strip().lower() in {'finished', 'cancelled'})
+    edit_id = request.args.get('edit_id', type=int)
+    edit_booking_item = None
+    if edit_id:
+        edit_booking_item = Service.query.filter_by(id=edit_id, zoo_id=zoo.id, catalog_type='booking').first()
 
     return render_template(
         'animal_farm_admin/bookings_crud.html',
         zoo=zoo,
-        bookings=filtered,
-        services=services,
-        staff_members=staff_members,
-        selected_status=selected_status,
+        booking_items=booking_items,
+        edit_booking_item=edit_booking_item,
+        booking_categories=BOOKING_VENUE_CATEGORIES,
+        service_statuses=SERVICE_STATUSES,
         selected_tab=selected_tab,
-        search_query=search_query,
-        total_count=total_count,
-        confirmed_count=confirmed_count,
-        pending_count=pending_count,
-        completed_or_cancelled=completed_or_cancelled,
     )
+
+
+@animal_farm_admin_bp.post('/bookings/catalog/save')
+def save_booking_venue():
+    zoo = _current_zoo()
+    if not zoo:
+        flash('No zoo assigned.', 'error')
+        return redirect(url_for('animal_farm_admin.bookings_crud', tab='list'))
+    return _save_catalog_entry(
+        zoo,
+        catalog_type='booking',
+        category_values=BOOKING_VENUE_CATEGORY_VALUES,
+        item_label='Booking',
+        redirect_endpoint='animal_farm_admin.bookings_crud',
+    )
+
+
+@animal_farm_admin_bp.post('/bookings/catalog/<int:service_id>/delete')
+def delete_booking_venue(service_id: int):
+    zoo = _current_zoo()
+    if not zoo:
+        flash('No zoo assigned.', 'error')
+        return redirect(url_for('animal_farm_admin.bookings_crud', tab='list'))
+    item = Service.query.filter_by(id=service_id, zoo_id=zoo.id, catalog_type='booking').first()
+    if not item:
+        flash('Booking not found.', 'error')
+        return redirect(url_for('animal_farm_admin.bookings_crud', tab='list'))
+    db.session.delete(item)
+    db.session.commit()
+    flash('Booking deleted.', 'success')
+    return redirect(url_for('animal_farm_admin.bookings_crud', tab='list'))
 
 
 def _save_booking_fields(booking: Booking, zoo: Zoo, *, is_create: bool) -> str | None:
@@ -703,12 +832,12 @@ def create_booking():
     error = _save_booking_fields(booking, zoo, is_create=True)
     if error:
         flash(error, 'error')
-        return redirect(url_for('animal_farm_admin.bookings_crud', tab=(request.form.get('source_tab') or 'list')))
+        return redirect(url_for('animal_farm_admin.booking_management', tab=(request.form.get('source_tab') or 'list')))
 
     db.session.add(booking)
     db.session.commit()
     flash('Booking created.', 'success')
-    return redirect(url_for('animal_farm_admin.bookings_crud', tab='list'))
+    return redirect(url_for('animal_farm_admin.booking_management', tab='list'))
 
 
 @animal_farm_admin_bp.post('/bookings/<booking_id>/update')
@@ -741,6 +870,10 @@ def booking_management():
         flash('No zoo assigned.', 'error')
         return redirect(url_for('animal_farm_admin.dashboard'))
 
+    selected_tab = (request.args.get('tab') or 'list').strip().lower()
+    if selected_tab not in {'add', 'list'}:
+        selected_tab = 'list'
+
     # Load ticket scans for this zoo so checked-in bookings match Recent Scans
     checked_in_scans = (
         BookingTicketScan.query.filter_by(zoo_id=zoo.id, result='checked_in')
@@ -749,47 +882,87 @@ def booking_management():
     checked_in_ids = {s.booking_id for s in checked_in_scans if s.booking_id}
 
     query = Booking.query.filter_by(zoo_id=zoo.id)
-    all_bookings = query.order_by(Booking.created_at.desc()).limit(200).all()
+    all_bookings = query.order_by(Booking.created_at.desc()).limit(300).all()
 
     for b in all_bookings:
         b._is_checked_in = b.id in checked_in_ids
 
     status_filter = (request.args.get('status') or '').strip()
-    valid_statuses = ['Unpaid', 'Paid', 'Checked in', 'Finished', 'Cancelled']
+    search_query = (request.args.get('q') or '').strip()
+    valid_statuses = ['Pending', 'Confirmed', 'Unpaid', 'Paid', 'Checked in', 'Finished', 'Cancelled']
     matched_status = next((s for s in valid_statuses if s.lower() == status_filter.lower()), None)
 
-    if matched_status:
-        bookings = [b for b in all_bookings if b.derived_status == matched_status]
-        selected_status = matched_status
-    else:
-        bookings = all_bookings
-        selected_status = ''
+    bookings = []
+    for b in all_bookings:
+        raw_st = (b.status or 'Pending').strip()
+        if matched_status:
+            if matched_status.lower() in {'pending', 'confirmed'} and raw_st.lower() != matched_status.lower():
+                continue
+            elif matched_status.lower() not in {'pending', 'confirmed'} and b.derived_status != matched_status:
+                continue
+        if search_query:
+            needle = search_query.lower()
+            haystack = ' '.join([
+                b.id or '',
+                b.visitor_name or '',
+                b.service_name or (b.service.name if b.service else ''),
+                b.date or '',
+            ]).lower()
+            if needle not in haystack:
+                continue
+        bookings.append(b)
+    selected_status = matched_status or ''
 
     services = (
         Service.query
         .filter_by(zoo_id=zoo.id)
-        .order_by(Service.name.asc())
+        .order_by(Service.catalog_type.asc(), Service.name.asc())
         .all()
     )
+    staff_members = User.query.filter_by(zoo_id=zoo.id, role='zoo_staff', status='active').order_by(User.full_name.asc()).all()
+
+    total_count = len(all_bookings)
+    confirmed_count = sum(1 for b in all_bookings if (b.status or '').strip().lower() == 'confirmed')
+    pending_count = sum(1 for b in all_bookings if (b.status or '').strip().lower() == 'pending')
+    completed_or_cancelled = sum(1 for b in all_bookings if (b.status or '').strip().lower() in {'finished', 'cancelled'})
 
     return render_template(
         'animal_farm_admin/bookings.html',
         zoo=zoo,
         bookings=bookings,
         selected_status=selected_status,
+        selected_tab=selected_tab,
+        search_query=search_query,
         services=services,
+        staff_members=staff_members,
+        total_count=total_count,
+        confirmed_count=confirmed_count,
+        pending_count=pending_count,
+        completed_or_cancelled=completed_or_cancelled,
     )
 
 
 def _bundle_booking_options(zoo: Zoo) -> list[str]:
-    options = [
+    options: list[str] = []
+    venue_bookings = (
+        Service.query
+        .filter_by(zoo_id=zoo.id, catalog_type='booking', service_status='Active')
+        .order_by(Service.name.asc())
+        .all()
+    )
+    for vb in venue_bookings:
+        if vb.name and vb.name not in options:
+            options.append(vb.name)
+    for default_opt in (
         'Park Admission Booking',
         'Adult Pass Booking',
         'Kids Pass Booking',
         'PWD / Senior Citizen Pass',
         'Guided Tour Booking',
         'VIP Experience Booking',
-    ]
+    ):
+        if default_opt not in options:
+            options.append(default_opt)
     active_events = (
         Event.query
         .filter_by(zoo_id=zoo.id)
@@ -814,6 +987,7 @@ def booking_bundles():
     services = Service.query.filter(
         Service.zoo_id == zoo.id,
         Service.service_status == 'Active',
+        Service.catalog_type == 'service',
     ).order_by(Service.name.asc()).all()
     return render_template(
         'animal_farm_admin/booking_bundles.html',
@@ -1297,11 +1471,11 @@ def services_management():
     if not zoo:
         flash('No zoo assigned.', 'error')
         return redirect(url_for('animal_farm_admin.dashboard'))
-    services = Service.query.filter_by(zoo_id=zoo.id).order_by(Service.id.desc()).all()
+    services = Service.query.filter_by(zoo_id=zoo.id, catalog_type='service').order_by(Service.id.desc()).all()
     edit_id = request.args.get('edit_id', type=int)
     edit_service = None
     if edit_id:
-        edit_service = Service.query.filter_by(id=edit_id, zoo_id=zoo.id).first()
+        edit_service = Service.query.filter_by(id=edit_id, zoo_id=zoo.id, catalog_type='service').first()
     return render_template(
         'animal_farm_admin/services.html',
         zoo=zoo,
@@ -1320,57 +1494,13 @@ def save_service():
         return redirect(url_for('animal_farm_admin.services_management', tab='list'))
     if not can_edit_feature(zoo, 'services'):
         return paywall_edit_error('Services', required_tier=1)
-
-    service_id = request.form.get('service_id')
-    name = (request.form.get('name') or '').strip()
-    price_raw = (request.form.get('price') or '').strip()
-    category = (request.form.get('category') or '').strip() or None
-    service_status = (request.form.get('service_status') or '').strip()
-    max_guest_capacity = request.form.get('max_guest_capacity', type=int)
-    description = (request.form.get('description') or '').strip() or None
-    image_file = request.files.get('image_file')
-
-    if not name:
-        flash('Service name is required.', 'error')
-        return redirect(url_for('animal_farm_admin.services_management', tab='list'))
-    try:
-        price = float(price_raw)
-    except Exception:
-        flash('Price must be a number.', 'error')
-        return redirect(url_for('animal_farm_admin.services_management', tab='list'))
-    if not service_status or service_status not in SERVICE_STATUSES:
-        flash('Please select a valid service status.', 'error')
-        return redirect(url_for('animal_farm_admin.services_management', tab='list'))
-    if max_guest_capacity is None or max_guest_capacity < 1:
-        flash('Maximum guest capacity must be at least 1.', 'error')
-        return redirect(url_for('animal_farm_admin.services_management', tab='list'))
-    if category and category not in SERVICE_CATEGORY_VALUES:
-        flash('Please select a valid service category.', 'error')
-        return redirect(url_for('animal_farm_admin.services_management', tab='list'))
-
-    service = None
-    if service_id:
-        service = Service.query.filter_by(id=int(service_id), zoo_id=zoo.id).first()
-    if not service:
-        service = Service(zoo_id=zoo.id)
-        db.session.add(service)
-
-    service.name = name
-    service.price = price
-    service.category = category
-    service.service_status = service_status
-    service.max_guest_capacity = max_guest_capacity
-    service.description = description
-
-    if image_file and image_file.filename:
-        uploaded_url = _save_uploaded_image(image_file, 'service_images')
-        if not uploaded_url:
-            return redirect(url_for('animal_farm_admin.services_management', tab='list'))
-        service.image_url = uploaded_url
-
-    db.session.commit()
-    flash('Service saved.', 'success')
-    return redirect(url_for('animal_farm_admin.services_management', tab='list'))
+    return _save_catalog_entry(
+        zoo,
+        catalog_type='service',
+        category_values=SERVICE_CATEGORY_VALUES,
+        item_label='Service',
+        redirect_endpoint='animal_farm_admin.services_management',
+    )
 
 
 @animal_farm_admin_bp.post('/services/<int:service_id>/delete')
