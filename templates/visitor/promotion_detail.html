@@ -52,15 +52,6 @@
                 </div>
                 <div class="promotion-detail-actions">
                     <a class="promotion-primary" href="{{ url_for('visitor.my_bookings', promo=promotion.code) }}#new-booking"><i class="fa-solid fa-ticket"></i> Apply Code &amp; Book at {{ zoo.name }}</a>
-                    <div class="promotion-share-wrap">
-                        <button type="button" class="promotion-secondary promotion-share-button" aria-label="Share {{ promotion.name }}" aria-haspopup="menu" aria-expanded="false" data-share-url="{{ promotion_url }}" data-share-title="{{ promotion.name }}" data-share-text="{{ share_description }} - {{ promotion.name }}" onclick="handlePromotionShare(this, event)"><i class="fa-solid fa-share-nodes"></i> Share</button>
-                        <div class="promotion-share-menu" role="menu" aria-label="Share {{ promotion.name }}" hidden>
-                            <a href="#" role="menuitem" data-share-network="facebook" data-share-url="{{ promotion_url }}" data-share-title="{{ promotion.name }}" data-share-text="{{ share_description }} - {{ promotion.name }}" onclick="handlePromotionShare(this, event)"><i class="fa-brands fa-facebook" aria-hidden="true"></i> Facebook</a>
-                            <a href="#" role="menuitem" data-share-network="x" data-share-url="{{ promotion_url }}" data-share-title="{{ promotion.name }}" data-share-text="{{ share_description }} - {{ promotion.name }}" onclick="handlePromotionShare(this, event)"><i class="fa-brands fa-x-twitter" aria-hidden="true"></i> X</a>
-                            <a href="#" role="menuitem" data-share-network="whatsapp" data-share-url="{{ promotion_url }}" data-share-title="{{ promotion.name }}" data-share-text="{{ share_description }} - {{ promotion.name }}" onclick="handlePromotionShare(this, event)"><i class="fa-brands fa-whatsapp" aria-hidden="true"></i> WhatsApp</a>
-                            <a href="#" role="menuitem" data-share-network="copy" data-share-url="{{ promotion_url }}" onclick="handlePromotionShare(this, event)"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy link</a>
-                        </div>
-                    </div>
                 </div>
             </div>
         </article>

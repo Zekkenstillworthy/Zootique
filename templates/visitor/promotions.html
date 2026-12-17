@@ -68,15 +68,6 @@
                 <div class="promotion-actions" style="display:flex;gap:0.5rem;flex-wrap:wrap;">
                     <a class="promotion-primary" href="{{ url_for('visitor.my_bookings', promo=promo_code) }}#new-booking" style="background:#1a4f32;color:white;border-radius:10px;padding:0.6rem 0.9rem;font-weight:800;font-size:0.85rem;text-decoration:none;display:inline-flex;align-items:center;gap:0.4rem;"><i class="fa-solid fa-tag"></i> Apply &amp; Book</a>
                     <a class="promotion-secondary" href="{{ url_for('visitor.promotion_detail', promotion_id=promo.id) }}" style="border-radius:10px;padding:0.6rem 0.85rem;font-weight:700;font-size:0.85rem;text-decoration:none;display:inline-flex;align-items:center;gap:0.4rem;border:1.5px solid #cbd5e1;color:#334155;"><i class="fa-solid fa-eye"></i> Details</a>
-                    <div class="promotion-share-wrap">
-                        <button type="button" class="promotion-secondary promotion-share-button" aria-label="Share {{ promo_name }}" aria-haspopup="menu" aria-expanded="false" data-share-url="{{ url_for('visitor.promotion_detail', promotion_id=promo.id, _external=True) }}" data-share-title="{{ promo_name }}" data-share-text="{{ promo_discount or 'Special offer' }} - {{ promo_name }}" onclick="handlePromotionShare(this, event)"><i class="fa-solid fa-share-nodes"></i> Share</button>
-                        <div class="promotion-share-menu" role="menu" aria-label="Share {{ promo_name }}" hidden>
-                            <a href="#" role="menuitem" data-share-network="facebook" data-share-url="{{ url_for('visitor.promotion_detail', promotion_id=promo.id, _external=True) }}" data-share-title="{{ promo_name }}" data-share-text="{{ promo_discount or 'Special offer' }} - {{ promo_name }}" onclick="handlePromotionShare(this, event)"><i class="fa-brands fa-facebook" aria-hidden="true"></i> Facebook</a>
-                            <a href="#" role="menuitem" data-share-network="x" data-share-url="{{ url_for('visitor.promotion_detail', promotion_id=promo.id, _external=True) }}" data-share-title="{{ promo_name }}" data-share-text="{{ promo_discount or 'Special offer' }} - {{ promo_name }}" onclick="handlePromotionShare(this, event)"><i class="fa-brands fa-x-twitter" aria-hidden="true"></i> X</a>
-                            <a href="#" role="menuitem" data-share-network="whatsapp" data-share-url="{{ url_for('visitor.promotion_detail', promotion_id=promo.id, _external=True) }}" data-share-title="{{ promo_name }}" data-share-text="{{ promo_discount or 'Special offer' }} - {{ promo_name }}" onclick="handlePromotionShare(this, event)"><i class="fa-brands fa-whatsapp" aria-hidden="true"></i> WhatsApp</a>
-                            <a href="#" role="menuitem" data-share-network="copy" data-share-url="{{ url_for('visitor.promotion_detail', promotion_id=promo.id, _external=True) }}" onclick="handlePromotionShare(this, event)"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy link</a>
-                        </div>
-                    </div>
                 </div>
             </div>
         </div>

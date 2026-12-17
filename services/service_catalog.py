@@ -65,27 +65,25 @@ def is_booking_pass_service(svc) -> bool:
 
 
 def promotion_target_options(zoo, *, edit_promotion=None) -> dict:
-    """Return zoo-specific Booking (Booking Bundles) and Services (Service List) choices for Promotions."""
-    from models import BookingBundle, Service
+    """Return zoo-specific booking and service choices for Promotions."""
+    from models import Service
 
     if not zoo:
         return {
-            "promo_bundles": [],
+            "promo_legacy_bundle": None,
             "promo_booking_services": [],
             "promo_booking_labels": [],
             "promo_services": [],
         }
 
-    bundles = (
-        BookingBundle.query
-        .filter_by(zoo_id=zoo.id, is_active=True)
-        .order_by(BookingBundle.name.asc())
-        .all()
-    )
-    if edit_promotion and getattr(edit_promotion, "bundle", None):
-        edit_bundle = edit_promotion.bundle
-        if getattr(edit_bundle, "zoo_id", None) == zoo.id and all(b.id != edit_bundle.id for b in bundles):
-            bundles.append(edit_bundle)
+    legacy_bundle_target = None
+    if edit_promotion:
+        raw_target = (getattr(edit_promotion, "booking_target_value", None) or "").strip()
+        if raw_target.startswith("bundle:"):
+            legacy_bundle_target = {
+                "value": raw_target,
+                "label": edit_promotion.booking_target_label or "Existing bundle target",
+            }
 
     promo_services = (
         Service.query
@@ -121,7 +119,7 @@ def promotion_target_options(zoo, *, edit_promotion=None) -> dict:
                 promo_services.append(edit_svc)
 
     return {
-        "promo_bundles": bundles,
+        "promo_legacy_bundle": legacy_bundle_target,
         "promo_booking_services": booking_services,
         "promo_booking_labels": booking_labels,
         "promo_services": promo_services,
