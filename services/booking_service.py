@@ -54,7 +54,7 @@ def reserve_booking_capacity(*, service, booking_date: date, booking_time: str, 
     if not locked_service:
         raise BookingValidationError("Selected service is no longer available.")
 
-    active_statuses = {"confirmed", "pending"}
+    active_statuses = {"confirmed", "pending", "pay at zoo"}
     bookings = Booking.query.filter(
         Booking.service_id == service.id,
         Booking.date == booking_date.isoformat(),
@@ -192,7 +192,7 @@ def process_booking_checkout(*, booking: Booking, payer: User, payment_method: s
     booking.payment_status = provider_result.status
     booking.payment_reference = reference
     booking.paid_at = now
-    if (booking.status or "").lower() in {"", "pending"}:
+    if (booking.status or "").strip().lower().replace("_", " ") in {"", "pending", "pay at zoo"}:
         booking.status = "Confirmed"
 
     db.session.add(payment)

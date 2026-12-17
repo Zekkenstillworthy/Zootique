@@ -1,4 +1,5 @@
 import unittest
+import secrets
 
 from app import create_app
 from models import Animal, Booking, BookingPayment, BookingTicket, User, Zoo, ZooZone, db
@@ -130,6 +131,7 @@ class RevisionFeatureTestCase(unittest.TestCase):
             )
             db.session.add_all([user, booking])
             db.session.commit()
+
             user_id = user.id
             booking_id = booking.id
             zoo_id = zoo.id if zoo else None
@@ -180,6 +182,112 @@ class RevisionFeatureTestCase(unittest.TestCase):
                 u = db.session.get(User, user_id)
                 if u:
                     db.session.delete(u)
+                db.session.commit()
+
+    def test_pay_at_zoo_is_saved_and_admin_can_mark_it_paid(self):
+        suffix = secrets.token_hex(4)
+        with self.app.app_context():
+            zoo = Zoo(
+                name=f"Pay At Zoo Test {suffix}",
+                type="Wildlife Park",
+                location="Testville",
+            )
+            db.session.add(zoo)
+            db.session.flush()
+            visitor = User(
+                email=f"pay-at-zoo-visitor-{suffix}@example.com",
+                full_name="Pay At Zoo Visitor",
+                role="visitor",
+                status="active",
+            )
+            admin = User(
+                email=f"pay-at-zoo-admin-{suffix}@example.com",
+                full_name="Pay At Zoo Admin",
+                role="zoo_admin",
+                zoo_id=zoo.id,
+                status="active",
+            )
+            visitor.set_password("Password123!")
+            admin.set_password("Password123!")
+            db.session.add_all([visitor, admin])
+            db.session.flush()
+            booking = Booking(
+                id=f"PAZ-{suffix}",
+                zoo_id=zoo.id,
+                user=visitor,
+                visitor_name=visitor.full_name,
+                service_name="Adult Pass",
+                date="2099-01-01",
+                time="All Day",
+                guests=2,
+                status="Pending",
+                amount=200,
+                pricing_breakdown={
+                    "booking_items": [{"name": "Adult Pass", "guests": 2}],
+                },
+                payment_status="unpaid",
+            )
+            db.session.add(booking)
+            db.session.commit()
+            zoo_id, visitor_id, admin_id, booking_id = zoo.id, visitor.id, admin.id, booking.id
+
+        try:
+            with self.client.session_transaction() as session:
+                session["user_id"] = visitor_id
+                session["role"] = "visitor"
+                session["selected_zoo_id"] = zoo_id
+                session["_csrf_token"] = "test-csrf-token"
+
+            checkout_response = self.client.post(
+                "/visitor/checkout",
+                data={
+                    "csrf_token": "test-csrf-token",
+                    "booking_id": booking_id,
+                    "payment_method": "cash_on_arrival",
+                },
+                follow_redirects=False,
+            )
+            self.assertEqual(checkout_response.status_code, 302)
+            self.assertIn("/visitor/bookings", checkout_response.headers["Location"])
+            with self.app.app_context():
+                booking = db.session.get(Booking, booking_id)
+                self.assertEqual(booking.status, "Pay At Zoo")
+                self.assertEqual(booking.payment_status, "unpaid")
+                self.assertEqual(booking.pricing_breakdown["payment_method"], "cash_on_arrival")
+
+            with self.client.session_transaction() as session:
+                session["user_id"] = admin_id
+                session["role"] = "zoo_admin"
+                session["zoo_id"] = zoo_id
+                session["selected_zoo_id"] = zoo_id
+                session["_csrf_token"] = "test-csrf-token"
+
+            admin_response = self.client.get(
+                "/animal-farm-admin/bookings",
+                query_string={"status": "Pay At Zoo"},
+            )
+            self.assertEqual(admin_response.status_code, 200)
+            self.assertIn("Pay At Zoo", admin_response.get_data(as_text=True))
+            self.assertIn(booking_id, admin_response.get_data(as_text=True))
+
+            paid_response = self.client.post(
+                f"/animal-farm-admin/bookings/{booking_id}/status",
+                data={"csrf_token": "test-csrf-token", "status": "Paid"},
+                follow_redirects=False,
+            )
+            self.assertEqual(paid_response.status_code, 302)
+            with self.app.app_context():
+                booking = db.session.get(Booking, booking_id)
+                self.assertEqual(booking.status, "Paid")
+                self.assertEqual(booking.payment_status, "paid")
+                self.assertIsNotNone(booking.paid_at)
+        finally:
+            with self.app.app_context():
+                Booking.query.filter_by(id=booking_id).delete()
+                User.query.filter(User.id.in_([visitor_id, admin_id])).delete(synchronize_session=False)
+                zoo = db.session.get(Zoo, zoo_id)
+                if zoo:
+                    db.session.delete(zoo)
                 db.session.commit()
 
     def test_park_info_contact_and_accessibility(self):

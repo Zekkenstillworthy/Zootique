@@ -83,147 +83,92 @@ class BookingTabsAndDiscountsTestCase(unittest.TestCase):
                 sess["zoo_id"] = self.zoo_id
                 sess["selected_zoo_id"] = self.zoo_id
 
-    def test_admin_add_and_list_tabs_with_pwd_and_kids(self):
+    def test_admin_reservations_page_is_list_only(self):
         self._login_session(self.admin_id, "zoo_admin", "test_booking_admin@example.com")
 
         res_add = self.client.get("/animal-farm-admin/bookings?tab=add")
         self.assertEqual(res_add.status_code, 200)
-        html_add = res_add.get_data(as_text=True)
-        self.assertIn("Add Booking", html_add)
-        self.assertIn("Booking List", html_add)
-        self.assertIn("PWD / Senior Citizen Discount", html_add)
-        self.assertIn("Kids Booking (Age &amp; Height)", html_add)
+        body = res_add.get_data(as_text=True)
+        self.assertIn("Visitor Reservations", body)
+        self.assertNotIn("Booking Management", body)
+        self.assertNotIn("Add Reservation", body)
+        self.assertNotIn("Edit Reservation", body)
+        self.assertNotIn("Inclusions", body)
+        self.assertNotIn("adminBookingModal", body)
 
-        marker = f"Test Admin Visitor {secrets.token_hex(3)}"
-        visit_day = (date.today() + timedelta(days=3)).isoformat()
-        res_create = self.client.post(
-            "/animal-farm-admin/bookings/create",
-            data={
-                "next": "crud",
-                "source_tab": "add",
-                "visitor_name": marker,
-                "date": visit_day,
-                "time": "09:00 AM",
-                "service_id": str(self.created_service_id),
-                "guests": "3",
-                "auto_calculate": "1",
-                "pwd_senior_enabled": "1",
-                "pwd_senior_count": "1",
-                "pwd_senior_rate": "20",
-                "pwd_senior_id": "OSCA-12345",
-                "kids_enabled": "1",
-                "kids_count": "1",
-                "kid_age": "2",
-                "kid_height": "2.5",
-                "kid_height_unit": "ft",
-                "status": "Confirmed",
-                "payment_status": "paid",
-            },
-            follow_redirects=False,
-        )
-        self.assertIn(res_create.status_code, (302, 303))
+        removed_add_route = self.client.post("/animal-farm-admin/bookings/create")
+        self.assertEqual(removed_add_route.status_code, 404)
 
-        with self.app.app_context():
-            booking = Booking.query.filter_by(visitor_name=marker, zoo_id=self.zoo_id).first()
-            self.assertIsNotNone(booking)
-            self.created_booking_ids.append(booking.id)
-            # 3 * 400 = 1200; PWD 1 * 20% * 400 = -80; Kid <3ft 100% * 400 = -400 -> 720.00
-            self.assertEqual(booking.amount, 720.0)
-            self.assertEqual(booking.pricing_breakdown["pwd_senior"]["count"], 1)
-            self.assertEqual(booking.pricing_breakdown["pwd_senior"]["id_reference"], "OSCA-12345")
-            self.assertEqual(booking.pricing_breakdown["kids"]["profiles"][0]["tier"], "infant_free")
-            self.assertEqual(booking.pricing_breakdown["kids"]["profiles"][0]["height_ft"], 2.5)
-
-        res_list = self.client.get("/animal-farm-admin/bookings?tab=list")
-        self.assertEqual(res_list.status_code, 200)
-        html_list = res_list.get_data(as_text=True)
-        self.assertIn(marker, html_list)
-        self.assertIn("1 PWD/Senior (20% off)", html_list)
-        self.assertIn("Kid #1: 2y / 2.5ft", html_list)
-        self.assertIn("Kid #1: Age 2, 2.5 ft • Free Entry", html_list)
-        self.assertIn("Guided Farm Walk", html_list)
-
-    def test_kid_age_5_height_3ft_shows_in_inclusions_across_admin_staff_and_visitor(self):
+    def test_admin_reservations_separate_bookings_services_and_guest_totals(self):
         self._login_session(self.admin_id, "zoo_admin", "test_booking_admin@example.com")
-
-        marker = f"Kid Inclusion Visitor {secrets.token_hex(3)}"
-        visit_day = (date.today() + timedelta(days=5)).isoformat()
-        res_create = self.client.post(
-            "/animal-farm-admin/bookings/create",
-            data={
-                "next": "crud",
-                "source_tab": "add",
-                "visitor_name": marker,
-                "date": visit_day,
-                "time": "11:00 AM",
-                "service_id": str(self.created_service_id),
-                "guests": "2",
-                "auto_calculate": "1",
-                "pwd_senior_enabled": "1",
-                "pwd_senior_count": "1",
-                "pwd_senior_rate": "20",
-                "kids_enabled": "1",
-                "kids_count": "1",
-                "kid_age": "5",
-                "kid_height": "3",
-                "kid_height_unit": "ft",
-                "status": "Confirmed",
-                "payment_status": "paid",
-            },
-            follow_redirects=False,
-        )
-        self.assertIn(res_create.status_code, (302, 303))
-
+        suffix = secrets.token_hex(3)
         with self.app.app_context():
-            booking = Booking.query.filter_by(visitor_name=marker, zoo_id=self.zoo_id).first()
-            self.assertIsNotNone(booking)
-            booking.user_id = self.visitor_id
+            bookings = [
+                Booking(
+                    id=f"TBL-P-{suffix}",
+                    zoo_id=self.zoo_id,
+                    visitor_name=f"Pass Visitor {suffix}",
+                    service_name="Adult Pass",
+                    date="2099-01-01",
+                    guests=3,
+                    amount=300,
+                    status="Paid",
+                    payment_status="paid",
+                    pricing_breakdown={
+                        "booking_items": [{"name": "Adult Pass", "guests": 3}],
+                    },
+                ),
+                Booking(
+                    id=f"TBL-S-{suffix}",
+                    zoo_id=self.zoo_id,
+                    visitor_name=f"Service Visitor {suffix}",
+                    service_name="Adult Animal Encounter Package",
+                    date="2099-01-02",
+                    guests=5,
+                    amount=100,
+                    status="Pending",
+                    payment_status="unpaid",
+                    pricing_breakdown={
+                        "service_items": [{
+                            "name": "Adult Animal Encounter Package",
+                            "participating_guests": 1,
+                        }],
+                    },
+                ),
+                Booking(
+                    id=f"TBL-B-{suffix}",
+                    zoo_id=self.zoo_id,
+                    visitor_name=f"Combined Visitor {suffix}",
+                    service_name="Adult Pass + Encounter",
+                    date="2099-01-03",
+                    guests=2,
+                    amount=400,
+                    status="Pay At Zoo",
+                    payment_status="unpaid",
+                    pricing_breakdown={
+                        "booking_items": [{"name": "Adult Pass", "guests": 2}],
+                        "service_items": [{
+                            "name": "Adult Animal Encounter Package",
+                            "participating_guests": 3,
+                        }],
+                    },
+                ),
+            ]
+            db.session.add_all(bookings)
             db.session.commit()
-            booking_id = booking.id
-            self.created_booking_ids.append(booking_id)
+            self.created_booking_ids.extend(booking.id for booking in bookings)
 
-            summary = booking.get_inclusions_summary()
-            self.assertEqual(len(summary["kids"]), 1)
-            self.assertEqual(summary["kids"][0]["label"], "Kid #1: Age 5, 3 ft • 50% Kid Rate")
-            self.assertIn("Guided Farm Walk", summary["package_inclusions"])
-
-        expected_kid_inclusion = "Kid #1: Age 5, 3 ft • 50% Kid Rate"
-
-        # Admin Booking List + Booking Management
-        for admin_url in (
-            "/animal-farm-admin/bookings?tab=list",
-            "/animal-farm-admin/bookings",
-        ):
-            res_admin = self.client.get(admin_url)
-            self.assertEqual(res_admin.status_code, 200)
-            html_admin = res_admin.get_data(as_text=True)
-            self.assertIn(marker, html_admin)
-            self.assertIn("Inclusions", html_admin)
-            self.assertIn(expected_kid_inclusion, html_admin)
-            self.assertIn("Guided Farm Walk", html_admin)
-
-        # Staff Booking List
-        self._login_session(self.staff_id, "zoo_staff", "test_booking_staff@example.com")
-        res_staff = self.client.get("/animal-farm-staff/bookings")
-        self.assertEqual(res_staff.status_code, 200)
-        html_staff = res_staff.get_data(as_text=True)
-        self.assertIn(marker, html_staff)
-        self.assertIn(expected_kid_inclusion, html_staff)
-
-        # Visitor Ticket, Confirmed Receipt, Checkout Summary, and My Bookings
-        self._login_session(self.visitor_id, "visitor", "test_booking_visitor@example.com")
-        for visitor_url in (
-            f"/visitor/bookings/{booking_id}/ticket",
-            f"/visitor/checkout/confirmed?booking_id={booking_id}",
-            f"/visitor/checkout?booking_id={booking_id}",
-            "/visitor/my-bookings",
-        ):
-            res_vis = self.client.get(visitor_url)
-            self.assertEqual(res_vis.status_code, 200)
-            html_vis = res_vis.get_data(as_text=True)
-            self.assertIn("Inclusions", html_vis)
-            self.assertIn(expected_kid_inclusion, html_vis)
-            self.assertIn("Guided Farm Walk", html_vis)
+        response = self.client.get("/animal-farm-admin/bookings")
+        self.assertEqual(response.status_code, 200)
+        body = response.get_data(as_text=True)
+        self.assertIn("Adult Pass × 3", body)
+        self.assertIn("Adult Animal Encounter Package × 1", body)
+        self.assertIn("Adult Pass × 2", body)
+        self.assertIn("Adult Animal Encounter Package × 3", body)
+        self.assertIn("0 Guest(s)", body)
+        self.assertIn("2 Guest(s)", body)
+        self.assertIn("booking(s) shown as —", body)
+        self.assertIn("Pay At Zoo", body)
 
     def test_staff_booking_tabs_and_kids_cm_height(self):
         self._login_session(self.staff_id, "zoo_staff", "test_booking_staff@example.com")

@@ -5,7 +5,6 @@ import hmac
 import json
 import os
 import re
-import secrets
 from urllib.parse import urlsplit
 from sqlalchemy import or_, func
 
@@ -724,147 +723,97 @@ def delete_booking_venue(service_id: int):
     return redirect(url_for('animal_farm_admin.bookings_crud', tab='list'))
 
 
-def _save_booking_fields(booking: Booking, zoo: Zoo, *, is_create: bool) -> str | None:
-    visitor_name = (request.form.get('visitor_name') or '').strip()
-    if not visitor_name:
-        if is_create:
-            visitor_name = 'Walk-in Visitor'
-        else:
-            return 'Visitor name is required.'
+def _admin_reservation_status(booking: Booking) -> str:
+    raw_status = (booking.status or '').strip().lower().replace('_', ' ')
+    if raw_status == 'cancelled':
+        return 'Cancelled'
+    if raw_status == 'finished':
+        return 'Finished'
 
-    date_val = (request.form.get('date') or '').strip()
-    time_val = (request.form.get('time') or '').strip()
-    if not date_val or not time_val:
-        return 'Booking date and time are required.'
+    is_paid = (
+        raw_status == 'paid'
+        or (booking.payment_status or '').strip().lower() == 'paid'
+        or any((payment.status or '').strip().lower() == 'paid' for payment in booking.payments)
+    )
+    if is_paid:
+        return 'Paid'
 
-    guests = request.form.get('guests', type=int) or 1
-    if guests < 1:
-        guests = 1
-
-    service_id_raw = (request.form.get('service_id') or '').strip()
-    service = None
-    if service_id_raw:
-        if not service_id_raw.isdigit():
-            return 'Invalid service selection.'
-        service = Service.query.filter_by(id=int(service_id_raw), zoo_id=zoo.id).first()
-        if not service:
-            return 'Selected service was not found.'
-
-    amount_raw = (request.form.get('amount') or '').strip()
-    from services.pricing import PricingError, compute_admin_booking_pricing
-    try:
-        amount, pricing_breakdown = compute_admin_booking_pricing(
-            request.form,
-            service=service,
-            guests=guests,
-            amount_raw=amount_raw,
-        )
-    except PricingError as exc:
-        return str(exc)
-
-    status_val = (request.form.get('status') or '').strip()
-    if status_val and status_val not in {'Pending', 'Confirmed', 'Cancelled', 'Finished'}:
-        return 'Invalid booking status.'
-
-    payment_status = (request.form.get('payment_status') or '').strip().lower()
-    if payment_status and payment_status not in {'unpaid', 'paid', 'refunded', 'failed'}:
-        return 'Invalid payment status.'
-
-    staff_id_raw = (request.form.get('assigned_staff_user_id') or '').strip()
-    staff_id = None
-    if staff_id_raw:
-        if not staff_id_raw.isdigit():
-            return 'Invalid staff assignment.'
-        staff_user = User.query.filter_by(id=int(staff_id_raw), zoo_id=zoo.id, role='zoo_staff').first()
-        if not staff_user:
-            return 'Selected staff member was not found.'
-        staff_id = staff_user.id
-
-    booking.visitor_name = visitor_name
-    booking.date = date_val
-    booking.time = time_val
-    booking.guests = guests
-    if service is not None:
-        booking.service_id = service.id
-        booking.service_name = service.name
-    elif is_create:
-        booking.service_id = None
-        booking.service_name = None
-
-    if amount is not None:
-        booking.amount = amount
-    elif is_create:
-        booking.amount = 0.0
-
-    if pricing_breakdown is not None:
-        existing_pb = dict(booking.pricing_breakdown or {})
-        for transient_key in ('pwd_senior', 'kids', 'pwd_senior_discount', 'kids_discount', 'manual_override_amount'):
-            existing_pb.pop(transient_key, None)
-        existing_pb.update(pricing_breakdown)
-        booking.pricing_breakdown = existing_pb
-
-    if status_val:
-        booking.status = status_val
-    elif is_create:
-        booking.status = 'Pending'
-
-    if payment_status:
-        booking.payment_status = payment_status
-        if payment_status == 'paid' and not booking.paid_at:
-            booking.paid_at = datetime.utcnow()
-
-    booking.assigned_staff_user_id = staff_id if staff_id_raw else (None if not is_create else booking.assigned_staff_user_id)
-
-    image_file = request.files.get('image_file')
-    if image_file and image_file.filename:
-        uploaded_url = _save_uploaded_image(image_file, 'booking_images')
-        if not uploaded_url:
-            return 'Failed to upload booking image. Please try another file.'
-        booking.image_url = uploaded_url
-
-    return None
+    breakdown = booking.pricing_breakdown if isinstance(booking.pricing_breakdown, dict) else {}
+    payment_method = str(breakdown.get('payment_method') or '').strip().lower().replace('-', '_').replace(' ', '_')
+    if raw_status == 'pay at zoo' or payment_method in {'cash', 'cash_on_arrival'}:
+        return 'Pay At Zoo'
+    return '—'
 
 
-@animal_farm_admin_bp.post('/bookings/create')
-def create_booking():
-    zoo = _current_zoo()
-    if not zoo:
-        flash('No zoo assigned.', 'error')
-        return redirect(url_for('animal_farm_admin.dashboard'))
+def _booking_table_items(booking: Booking, services_by_id: dict[int, Service]) -> tuple[list[dict], list[dict]]:
+    breakdown = booking.pricing_breakdown if isinstance(booking.pricing_breakdown, dict) else {}
+    booking_items: list[dict] = []
+    service_items: list[dict] = []
 
-    booking = Booking(id=f"BK-{secrets.token_hex(4).upper()}", zoo_id=zoo.id)
-    error = _save_booking_fields(booking, zoo, is_create=True)
-    if error:
-        flash(error, 'error')
-        return redirect(url_for('animal_farm_admin.booking_management', tab=(request.form.get('source_tab') or 'list')))
+    def add_item(target: list[dict], item, count_keys: tuple[str, ...]) -> None:
+        if not isinstance(item, dict) or not item.get('name'):
+            return
+        count = 0
+        for key in count_keys:
+            try:
+                count = int(item.get(key) or 0)
+            except (TypeError, ValueError):
+                count = 0
+            if count > 0:
+                break
+        if count > 0:
+            target.append({'name': str(item['name']), 'guests': count})
 
-    db.session.add(booking)
-    db.session.commit()
-    flash('Booking created.', 'success')
-    return redirect(url_for('animal_farm_admin.booking_management', tab='list'))
+    bundle_items = breakdown.get('bundle_items')
+    if isinstance(bundle_items, list):
+        for item in bundle_items:
+            add_item(booking_items, item, ('guests', 'quantity'))
 
+    selected_bookings = breakdown.get('booking_items')
+    if isinstance(selected_bookings, list):
+        for item in selected_bookings:
+            add_item(booking_items, item, ('guests', 'quantity'))
 
-@animal_farm_admin_bp.post('/bookings/<booking_id>/update')
-def update_booking(booking_id: str):
-    zoo = _current_zoo()
-    if not zoo:
-        flash('No zoo assigned.', 'error')
-        return redirect(url_for('animal_farm_admin.dashboard'))
+    passes = breakdown.get('passes')
+    if isinstance(passes, list):
+        for item in passes:
+            add_item(booking_items, item, ('quantity', 'guests'))
 
-    booking = Booking.query.filter_by(id=booking_id, zoo_id=zoo.id).first()
-    if not booking:
-        flash('Booking not found.', 'error')
-        return redirect(_booking_redirect_target())
+    selected_services = breakdown.get('service_items')
+    selected_service_ids: set[int] = set()
+    if isinstance(selected_services, list):
+        for item in selected_services:
+            add_item(service_items, item, ('participating_guests', 'guests', 'quantity'))
+            if isinstance(item, dict):
+                try:
+                    selected_service_ids.add(int(item.get('service_id')))
+                except (TypeError, ValueError):
+                    pass
 
-    error = _save_booking_fields(booking, zoo, is_create=False)
-    if error:
-        flash(error, 'error')
-        return redirect(_booking_redirect_target())
+    add_on_ids = breakdown.get('add_on_ids')
+    if isinstance(add_on_ids, list):
+        for service_id in add_on_ids:
+            try:
+                service_id = int(service_id)
+            except (TypeError, ValueError):
+                continue
+            service = services_by_id.get(service_id)
+            if service and service_id not in selected_service_ids:
+                service_items.append({'name': service.name, 'guests': 1})
+                selected_service_ids.add(service_id)
 
-    sync_booking_points_for_status(booking=booking)
-    db.session.commit()
-    flash('Booking updated.', 'success')
-    return redirect(_booking_redirect_target())
+    if not booking_items and not service_items:
+        service = booking.service
+        if service:
+            item = {'name': service.name, 'guests': int(booking.guests or 1)}
+            if (service.catalog_type or 'service').strip().lower() in {'booking', 'pass'}:
+                booking_items.append(item)
+            else:
+                service_items.append(item)
+        elif booking.service_name:
+            booking_items.append({'name': booking.service_name, 'guests': int(booking.guests or 1)})
+
+    return booking_items, service_items
 
 
 @animal_farm_admin_bp.route('/bookings')
@@ -874,36 +823,29 @@ def booking_management():
         flash('No zoo assigned.', 'error')
         return redirect(url_for('animal_farm_admin.dashboard'))
 
-    selected_tab = (request.args.get('tab') or 'list').strip().lower()
-    if selected_tab not in {'add', 'list'}:
-        selected_tab = 'list'
-
-    # Load ticket scans for this zoo so checked-in bookings match Recent Scans
-    checked_in_scans = (
-        BookingTicketScan.query.filter_by(zoo_id=zoo.id, result='checked_in')
-        .all()
-    )
-    checked_in_ids = {s.booking_id for s in checked_in_scans if s.booking_id}
-
     query = Booking.query.filter_by(zoo_id=zoo.id)
     all_bookings = query.order_by(Booking.created_at.desc()).limit(300).all()
 
-    for b in all_bookings:
-        b._is_checked_in = b.id in checked_in_ids
-
-    status_filter = (request.args.get('status') or '').strip()
+    status_filter = (request.args.get('status') or '').strip().lower()
     search_query = (request.args.get('q') or '').strip()
-    valid_statuses = ['Pending', 'Confirmed', 'Unpaid', 'Paid', 'Checked in', 'Finished', 'Cancelled']
-    matched_status = next((s for s in valid_statuses if s.lower() == status_filter.lower()), None)
+    valid_statuses = ['Paid', 'Pay At Zoo', 'Finished', 'Cancelled']
+    matched_status = next((status for status in valid_statuses if status.lower() == status_filter), None)
+
+    services = (
+        Service.query
+        .filter_by(zoo_id=zoo.id)
+        .order_by(Service.catalog_type.asc(), Service.name.asc())
+        .all()
+    )
+    services_by_id = {service.id: service for service in services}
 
     bookings = []
     for b in all_bookings:
-        raw_st = (b.status or 'Pending').strip()
-        if matched_status:
-            if matched_status.lower() in {'pending', 'confirmed'} and raw_st.lower() != matched_status.lower():
-                continue
-            elif matched_status.lower() not in {'pending', 'confirmed'} and b.derived_status != matched_status:
-                continue
+        b.admin_reservation_status = _admin_reservation_status(b)
+        b.admin_booking_items, b.admin_service_items = _booking_table_items(b, services_by_id)
+        b.admin_booking_guest_total = sum(item['guests'] for item in b.admin_booking_items)
+        if matched_status and b.admin_reservation_status != matched_status:
+            continue
         if search_query:
             needle = search_query.lower()
             haystack = ' '.join([
@@ -917,32 +859,23 @@ def booking_management():
         bookings.append(b)
     selected_status = matched_status or ''
 
-    services = (
-        Service.query
-        .filter_by(zoo_id=zoo.id)
-        .order_by(Service.catalog_type.asc(), Service.name.asc())
-        .all()
-    )
-    staff_members = User.query.filter_by(zoo_id=zoo.id, role='zoo_staff', status='active').order_by(User.full_name.asc()).all()
-
     total_count = len(all_bookings)
-    confirmed_count = sum(1 for b in all_bookings if (b.status or '').strip().lower() == 'confirmed')
-    pending_count = sum(1 for b in all_bookings if (b.status or '').strip().lower() == 'pending')
-    completed_or_cancelled = sum(1 for b in all_bookings if (b.status or '').strip().lower() in {'finished', 'cancelled'})
+    paid_count = sum(1 for b in all_bookings if b.admin_reservation_status == 'Paid')
+    pay_at_zoo_count = sum(1 for b in all_bookings if b.admin_reservation_status == 'Pay At Zoo')
+    completed_or_cancelled = sum(1 for b in all_bookings if b.admin_reservation_status in {'Finished', 'Cancelled'})
+    unrecognized_status_count = sum(1 for b in all_bookings if b.admin_reservation_status == '—')
 
     return render_template(
         'animal_farm_admin/bookings.html',
         zoo=zoo,
         bookings=bookings,
         selected_status=selected_status,
-        selected_tab=selected_tab,
         search_query=search_query,
-        services=services,
-        staff_members=staff_members,
         total_count=total_count,
-        confirmed_count=confirmed_count,
-        pending_count=pending_count,
+        paid_count=paid_count,
+        pay_at_zoo_count=pay_at_zoo_count,
         completed_or_cancelled=completed_or_cancelled,
+        unrecognized_status_count=unrecognized_status_count,
     )
 
 
@@ -1214,11 +1147,19 @@ def update_booking_status(booking_id: str):
         return redirect(_booking_redirect_target())
 
     new_status = request.form.get('status')
-    if new_status not in {'Pending', 'Confirmed', 'Cancelled', 'Finished'}:
+    if new_status == 'Paid':
+        if _admin_reservation_status(booking) != 'Pay At Zoo':
+            flash('Only Pay At Zoo bookings can be marked as paid.', 'error')
+            return redirect(_booking_redirect_target())
+        booking.status = 'Paid'
+        booking.payment_status = 'paid'
+        booking.paid_at = booking.paid_at or datetime.utcnow()
+    elif new_status in {'Cancelled', 'Finished'}:
+        booking.status = new_status
+    else:
         flash('Invalid status.', 'error')
         return redirect(_booking_redirect_target())
 
-    booking.status = new_status
     sync_booking_points_for_status(booking=booking)
     db.session.commit()
     flash('Booking status updated.', 'success')

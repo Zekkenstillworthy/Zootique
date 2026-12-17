@@ -1286,6 +1286,19 @@ def my_bookings():
         else:
             display_service_name = service.name[:100]
 
+        payment_method = (request.form.get("payment_method") or "").strip().lower()
+        if payment_method == "cash":
+            payment_method = "cash_on_arrival"
+        valid_methods = set(get_payment_methods(target_zoo_id))
+        if payment_method not in valid_methods:
+            payment_method = ""
+        if payment_method:
+            session["preferred_payment_method"] = payment_method
+
+        pricing_breakdown = price.as_dict()
+        if payment_method:
+            pricing_breakdown["payment_method"] = payment_method
+
         booking = Booking(
             id=_generate_booking_id(),
             user_id=(user.id if _booking_supports_user_id() else None),
@@ -1296,10 +1309,10 @@ def my_bookings():
             date=booking_date,
             time=time,
             guests=guests,
-            status="Pending",
+            status="Pay At Zoo" if payment_method == "cash_on_arrival" else "Pending",
             bundle_id=bundle.id if bundle else None,
             amount=price.total,
-            pricing_breakdown=price.as_dict(),
+            pricing_breakdown=pricing_breakdown,
             payment_status="unpaid",
         )
         booking.pricing_breakdown["promotion_code"] = promotion.code if promotion else None
@@ -1333,14 +1346,6 @@ def my_bookings():
             )
         except Exception:
             pass
-
-        # Capture the pre-selected payment method from the booking form
-        payment_method = (request.form.get("payment_method") or "").strip().lower()
-        valid_methods = set(get_payment_methods(selected_zoo_id)) if selected_zoo_id else {"gcash", "maya", "card", "cash_on_arrival"}
-        if payment_method == "cash":
-            payment_method = "cash_on_arrival"
-        if payment_method in valid_methods:
-            session["preferred_payment_method"] = payment_method
 
         flash("Booking created successfully! Complete payment below.", "success")
         return redirect(url_for("visitor.checkout", booking_id=booking.id))
@@ -3124,6 +3129,33 @@ def checkout():
         if _is_pass_booking(booking):
             flash("Payment is not available for zoo pass bookings in this MVP.", "error")
             return redirect(url_for("visitor.my_reservations"))
+
+        normalized_method = payment_method.strip().lower().replace("-", "_").replace(" ", "_")
+        if normalized_method in {"cash", "cash_on_arrival"}:
+            allowed_methods = set(get_payment_methods(booking.zoo_id)) if booking.zoo_id else {
+                "card", "gcash", "maya", "cash_on_arrival"
+            }
+            if "cash_on_arrival" not in allowed_methods:
+                flash("Pay at Zoo is not enabled for this zoo.", "error")
+                return redirect(url_for("visitor.checkout", booking_id=booking_id))
+            if (booking.status or "").strip().lower() == "cancelled":
+                flash("Cancelled bookings cannot be checked out.", "error")
+                return redirect(url_for("visitor.checkout", booking_id=booking_id))
+            if (booking.payment_status or "").strip().lower() == "paid":
+                flash("This booking is already paid.", "error")
+                return redirect(url_for("visitor.checkout", booking_id=booking_id))
+
+            breakdown = (
+                dict(booking.pricing_breakdown)
+                if isinstance(booking.pricing_breakdown, dict)
+                else {}
+            )
+            breakdown["payment_method"] = "cash_on_arrival"
+            booking.pricing_breakdown = breakdown
+            booking.status = "Pay At Zoo"
+            db.session.commit()
+            flash("Reservation saved. Please pay at the zoo when you arrive.", "success")
+            return redirect(url_for("visitor.my_bookings"))
 
         try:
             payment = process_booking_checkout(

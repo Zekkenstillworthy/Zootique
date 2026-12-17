@@ -487,7 +487,7 @@ class VisitorBookingStructureTestCase(unittest.TestCase):
                 "date": visit_day.isoformat(),
                 "time": "10:00 AM",
                 "guests": "3",
-                "payment_method": "gcash",
+                "payment_method": "cash_on_arrival",
             },
             follow_redirects=False,
         )
@@ -501,6 +501,8 @@ class VisitorBookingStructureTestCase(unittest.TestCase):
             self.assertEqual(bk.guests, 3)
             self.assertEqual(len(bk.pricing_breakdown["service_items"]), 1)
             self.assertEqual(bk.pricing_breakdown["service_items"][0]["participating_guests"], 2)
+            self.assertEqual(bk.status, "Pay At Zoo")
+            self.assertEqual(bk.pricing_breakdown["payment_method"], "cash_on_arrival")
 
 
 if __name__ == "__main__":
