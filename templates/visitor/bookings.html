@@ -1642,8 +1642,17 @@
               </div>
               <div class="vb-cat-pills" id="vb-exp-category-pills">
                 <button type="button" class="vb-cat-pill is-selected" data-cat="" onclick="vbFilterExpByCategory('')">All</button>
-                {% for val, label in service_categories or [] %}
+                {% set _bk_cats = booking_categories if booking_categories is defined else service_categories %}
+                {% set _rendered_bk_cats = [] %}
+                {% for val, label in _bk_cats or [] %}
+                {% if _rendered_bk_cats.append(val) %}{% endif %}
                 <button type="button" class="vb-cat-pill" data-cat="{{ val }}" onclick="vbFilterExpByCategory('{{ val|escape }}')">{{ label }}</button>
+                {% endfor %}
+                {% for service in effective_booking_services %}
+                {% if service.category and service.category not in _rendered_bk_cats %}
+                {% if _rendered_bk_cats.append(service.category) %}{% endif %}
+                <button type="button" class="vb-cat-pill" data-cat="{{ service.category }}" onclick="vbFilterExpByCategory('{{ service.category|escape }}')">{{ service.category }}</button>
+                {% endif %}
                 {% endfor %}
               </div>
             </div>

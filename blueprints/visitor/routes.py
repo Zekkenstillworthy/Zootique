@@ -36,6 +36,7 @@ from services.storage import save_uploaded_image as _save_uploaded_image
 from services.visitor_notifications import ensure_visitor_notifications
 from services.pricing import PricingError, calculate_booking_price, extract_guest_options, guest_limits
 from services.service_catalog import (
+    BOOKING_VENUE_CATEGORIES,
     SERVICE_CATEGORIES,
     SERVICE_CATEGORY_VALUES,
     is_booking_pass_service as _is_booking_pass_service,
@@ -1601,6 +1602,7 @@ def my_bookings():
         selected_event_time=selected_event_time,
         selected_date=selected_date,
         service_categories=SERVICE_CATEGORIES,
+        booking_categories=BOOKING_VENUE_CATEGORIES,
     )
 
 
@@ -2234,7 +2236,7 @@ def services():
     services_query = _maybe_filter_by_selected_zoo(
         Service.query.filter(
             Service.service_status.in_(("Active", "Coming Soon")),
-            Service.catalog_type != "pass",
+            Service.catalog_type == "service",
         ),
         Service,
     )
@@ -2244,7 +2246,7 @@ def services():
     all_zoo_services = _maybe_filter_by_selected_zoo(
         Service.query.filter(
             Service.service_status.in_(("Active", "Coming Soon")),
-            Service.catalog_type != "pass",
+            Service.catalog_type == "service",
         ),
         Service,
     ).order_by(Service.id.asc()).all()

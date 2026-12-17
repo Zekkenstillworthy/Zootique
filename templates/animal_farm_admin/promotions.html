@@ -76,10 +76,10 @@
                                 </optgroup>
                                 {% endif %}
                                 {% if promo_booking_services or promo_booking_labels %}
-                                <optgroup label="Bookings &amp; Passes">
+                                <optgroup label="Bookings &amp; Venues">
                                     {% for svc in promo_booking_services or [] %}
                                     {% set bs_val = 'booking_svc:' ~ svc.id %}
-                                    <option value="{{ bs_val }}" {% if selected_booking_target == bs_val %}selected{% endif %}>{{ svc.name }}</option>
+                                    <option value="{{ bs_val }}" {% if selected_booking_target == bs_val %}selected{% endif %}>{{ svc.name }}{% if svc.category %} ({{ svc.category }}){% endif %}</option>
                                     {% endfor %}
                                     {% for lbl in promo_booking_labels or [] %}
                                     {% set bl_val = 'booking:' ~ lbl %}
@@ -88,7 +88,7 @@
                                 </optgroup>
                                 {% endif %}
                             </select>
-                            <span class="zf-hint">{% if promo_bundles or promo_booking_services or promo_booking_labels %}Select a Booking Bundle (optional){% else %}No booking bundles configured for this zoo yet{% endif %}</span>
+                            <span class="zf-hint">{% if promo_bundles or promo_booking_services or promo_booking_labels %}Select a Booking Bundle or Booking Venue (optional){% else %}No booking bundles or booking venues configured for this zoo yet{% endif %}</span>
                         </div>
 
                         <div class="zf-field">
