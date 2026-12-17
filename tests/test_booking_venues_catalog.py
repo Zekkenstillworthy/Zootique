@@ -368,6 +368,34 @@ class BookingVenuesCatalogTestCase(unittest.TestCase):
             self.assertIsNone(db.session.get(Service, venue_id))
             self.created_service_ids.remove(venue_id)
 
+    def test_booking_list_empty_state_and_navigation_for_admin_and_staff(self):
+        for user_id, role in (
+            (self.admin_id, "zoo_admin"),
+            (self.staff_id, "zoo_staff"),
+        ):
+            self._login(user_id, role)
+            response = self.client.get("/animal-farm-admin/bookings/manage?tab=list")
+            self.assertEqual(response.status_code, 200)
+            html = response.get_data(as_text=True)
+            self.assertIn(
+                "No bookings yet. Click <strong>Add Booking</strong> to create a new visitor booking.",
+                html,
+            )
+            self.assertNotIn("<th>Category</th>", html)
+            self.assertIn(
+                'href="/animal-farm-admin/bookings/manage?tab=add"',
+                html,
+            )
+            self.assertIn('<i class="fa-solid fa-plus"></i> Add Booking', html)
+            self.assertNotRegex(
+                html,
+                r'class="btn btn-sm[^"]*"[^>]*>.*?(?:Add Booking|Booking List)',
+            )
+            self.assertEqual(
+                self.client.get("/animal-farm-admin/bookings/manage?tab=add").status_code,
+                200,
+            )
+
     def test_staff_booking_and_service_catalog_changes_reach_visitor_pages(self):
         self._login(self.staff_id, "zoo_staff")
 
