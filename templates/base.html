@@ -845,7 +845,7 @@
                 </a>
 
                 <!-- Bookings Dropdown -->
-                {% set _bookings_active = request.endpoint in ('animal_farm_admin.bookings_crud', 'animal_farm_admin.booking_bundles', 'animal_farm_admin.passes_management') %}
+                {% set _bookings_active = request.endpoint in ('animal_farm_admin.bookings_crud', 'animal_farm_admin.booking_bundles') %}
                 {% set _bookings_tab = request.args.get('tab', 'list') %}
                 <div class="nav-dropdown">
                     <button
@@ -867,16 +867,6 @@
                             class="nav-dropdown-item {% if request.endpoint == 'animal_farm_admin.booking_bundles' %}active{% endif %}">
                             <i class="fa-solid fa-boxes-stacked"></i> Booking Bundles
                         </a>
-                        {% if session.get('role') == 'zoo_admin' %}
-                        <a href="{{ url_for('animal_farm_admin.passes_management', tab='list') }}"
-                            class="nav-dropdown-item {% if request.endpoint == 'animal_farm_admin.passes_management' and _bookings_tab != 'add' %}active{% endif %}">
-                            <i class="fa-solid fa-ticket"></i> Zoo Passes
-                        </a>
-                        <a href="{{ url_for('animal_farm_admin.passes_management', tab='add') }}"
-                            class="nav-dropdown-item {% if request.endpoint == 'animal_farm_admin.passes_management' and _bookings_tab == 'add' %}active{% endif %}">
-                            <i class="fa-solid fa-plus-circle"></i> Add/Edit Pass
-                        </a>
-                        {% endif %}
                     </div>
                 </div>
 

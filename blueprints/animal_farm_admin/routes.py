@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
-from decimal import Decimal, InvalidOperation
 import hmac
 import json
 import os
@@ -202,10 +201,7 @@ def dashboard():
     graph_data = {graph.id: build_graph_data(graph) for graph in saved_graphs}
 
     animals_count = Animal.query.filter_by(zoo_id=zoo.id).count()
-    services_count = Service.query.filter(
-        Service.zoo_id == zoo.id,
-        Service.catalog_type != 'pass',
-    ).count()
+    services_count = Service.query.filter_by(zoo_id=zoo.id).count()
     bookings_count = Booking.query.filter_by(zoo_id=zoo.id).count()
     monthly_revenue = widget_map.get('revenue_summary', {}).get('monthly_revenue', 0.0)
 
@@ -330,10 +326,7 @@ def availability_settings():
     if not zoo:
         flash('No zoo assigned.', 'error')
         return redirect(url_for('animal_farm_admin.dashboard'))
-    services = Service.query.filter(
-        Service.zoo_id == zoo.id,
-        Service.catalog_type != 'pass',
-    ).order_by(Service.name.asc()).all()
+    services = Service.query.filter_by(zoo_id=zoo.id).order_by(Service.name.asc()).all()
     if request.method == 'POST':
         if not can_edit_feature(zoo, 'availability_settings'):
             return paywall_edit_error('Availability Settings', required_tier=FEATURE_TIERS.get('availability_settings', 1))
@@ -756,8 +749,6 @@ def _save_booking_fields(booking: Booking, zoo: Zoo, *, is_create: bool) -> str 
         service = Service.query.filter_by(id=int(service_id_raw), zoo_id=zoo.id).first()
         if not service:
             return 'Selected service was not found.'
-        if service.catalog_type == 'pass':
-            return 'Zoo passes must be reserved through the visitor pass booking form.'
 
     amount_raw = (request.form.get('amount') or '').strip()
     from services.pricing import PricingError, compute_admin_booking_pricing
@@ -928,7 +919,7 @@ def booking_management():
 
     services = (
         Service.query
-        .filter(Service.zoo_id == zoo.id, Service.catalog_type != 'pass')
+        .filter_by(zoo_id=zoo.id)
         .order_by(Service.catalog_type.asc(), Service.name.asc())
         .all()
     )
@@ -1482,121 +1473,6 @@ def delete_park_rule(rule_id: int):
 @animal_farm_admin_bp.route('/establishment-profile')
 def establishment_profile_legacy_redirect():
     return redirect(url_for('animal_farm_admin.establishment_profile'), code=301)
-
-
-def _require_zoo_admin_for_passes():
-    if session.get('role') != 'zoo_admin':
-        abort(403)
-
-
-@animal_farm_admin_bp.route('/passes')
-def passes_management():
-    _require_zoo_admin_for_passes()
-    zoo = _current_zoo()
-    if not zoo:
-        flash('No zoo assigned.', 'error')
-        return redirect(url_for('animal_farm_admin.dashboard'))
-
-    selected_tab = (request.args.get('tab') or 'list').strip().lower()
-    if selected_tab not in {'add', 'list'}:
-        selected_tab = 'list'
-    passes = (
-        Service.query
-        .filter_by(zoo_id=zoo.id, catalog_type='pass')
-        .order_by(Service.name.asc())
-        .all()
-    )
-    edit_id = request.args.get('edit_id', type=int)
-    edit_pass = (
-        Service.query.filter_by(id=edit_id, zoo_id=zoo.id, catalog_type='pass').first()
-        if edit_id else None
-    )
-    return render_template(
-        'animal_farm_admin/passes.html',
-        zoo=zoo,
-        passes=passes,
-        edit_pass=edit_pass,
-        selected_tab=selected_tab,
-    )
-
-
-@animal_farm_admin_bp.post('/passes/save')
-def save_pass():
-    _require_zoo_admin_for_passes()
-    _validate_csrf()
-    zoo = _current_zoo()
-    if not zoo:
-        flash('No zoo assigned.', 'error')
-        return redirect(url_for('animal_farm_admin.dashboard'))
-
-    pass_id_raw = (request.form.get('pass_id') or '').strip()
-    name = (request.form.get('name') or '').strip()
-    price_raw = (request.form.get('price') or '').strip()
-    description = (request.form.get('description') or '').strip() or None
-    status = (request.form.get('service_status') or '').strip()
-
-    if not name:
-        flash('Pass name is required.', 'error')
-        return redirect(url_for('animal_farm_admin.passes_management', tab='add'))
-    try:
-        price = Decimal(price_raw)
-    except InvalidOperation:
-        flash('Pass price must be a valid number.', 'error')
-        return redirect(url_for('animal_farm_admin.passes_management', tab='add'))
-    if not price.is_finite() or price < 0:
-        flash('Pass price must be zero or higher.', 'error')
-        return redirect(url_for('animal_farm_admin.passes_management', tab='add'))
-    if status not in {'Active', 'Inactive'}:
-        flash('Please select Active or Inactive for the pass status.', 'error')
-        return redirect(url_for('animal_farm_admin.passes_management', tab='add'))
-
-    pass_item = None
-    if pass_id_raw:
-        if not pass_id_raw.isdigit():
-            flash('Invalid pass selection.', 'error')
-            return redirect(url_for('animal_farm_admin.passes_management', tab='list'))
-        pass_item = Service.query.filter_by(
-            id=int(pass_id_raw),
-            zoo_id=zoo.id,
-            catalog_type='pass',
-        ).first()
-        if not pass_item:
-            flash('Pass not found for this zoo.', 'error')
-            return redirect(url_for('animal_farm_admin.passes_management', tab='list'))
-    else:
-        pass_item = Service(zoo_id=zoo.id, catalog_type='pass')
-        db.session.add(pass_item)
-
-    pass_item.name = name
-    pass_item.price = float(price)
-    pass_item.description = description
-    pass_item.category = None
-    pass_item.service_status = status
-    db.session.commit()
-    flash('Pass saved.', 'success')
-    return redirect(url_for('animal_farm_admin.passes_management', tab='list'))
-
-
-@animal_farm_admin_bp.post('/passes/<int:pass_id>/deactivate')
-def deactivate_pass(pass_id: int):
-    _require_zoo_admin_for_passes()
-    _validate_csrf()
-    zoo = _current_zoo()
-    if not zoo:
-        flash('No zoo assigned.', 'error')
-        return redirect(url_for('animal_farm_admin.dashboard'))
-    pass_item = Service.query.filter_by(
-        id=pass_id,
-        zoo_id=zoo.id,
-        catalog_type='pass',
-    ).first()
-    if not pass_item:
-        flash('Pass not found for this zoo.', 'error')
-        return redirect(url_for('animal_farm_admin.passes_management', tab='list'))
-    pass_item.service_status = 'Inactive'
-    db.session.commit()
-    flash('Pass deactivated.', 'success')
-    return redirect(url_for('animal_farm_admin.passes_management', tab='list'))
 
 
 @animal_farm_admin_bp.route('/services')

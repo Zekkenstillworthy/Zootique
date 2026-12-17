@@ -631,7 +631,7 @@
             <!-- Action buttons -->
             <div style="margin-top: 0.75rem; display: flex; gap: 0.5rem; justify-content: flex-end; flex-wrap: wrap;">
               {% set payment_st = (b.payment_status or 'unpaid')|lower %}
-              {% if not pass_items and payment_st != 'paid' and st != 'cancelled' %}
+              {% if payment_st != 'paid' and st != 'cancelled' %}
               <a href="{{ url_for('visitor.checkout_booking', booking_id=b.id) }}" class="vb-btn-terracotta" style="font-size: 0.8rem; padding: 0.4rem 0.85rem; border-radius: 8px;">
                 Pay Now
               </a>

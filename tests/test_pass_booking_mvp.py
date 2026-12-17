@@ -126,81 +126,19 @@ class PassBookingMvpTestCase(unittest.TestCase):
             visit_day += timedelta(days=1)
         return visit_day.isoformat()
 
-    def test_admin_can_manage_only_own_zoo_passes(self):
+    def test_admin_pass_management_endpoints_are_removed(self):
         self._login(user_id=self.staff_id, role="zoo_staff")
-        self.assertEqual(self.client.get("/animal-farm-admin/passes").status_code, 403)
-
+        self.assertEqual(self.client.get("/animal-farm-admin/passes").status_code, 404)
         self._login(user_id=self.admin_id, role="zoo_admin")
-
-        response = self.client.get("/animal-farm-admin/passes")
-        self.assertEqual(response.status_code, 200)
-        html = response.get_data(as_text=True)
-        self.assertIn("Adult Pass", html)
-        self.assertNotIn("Other Zoo Pass", html)
-
-        response = self.client.post(
+        self.assertEqual(self.client.get("/animal-farm-admin/passes").status_code, 404)
+        self.assertEqual(self.client.post(
             "/animal-farm-admin/passes/save",
-            data={
-                "csrf_token": "pass-mvp-csrf",
-                "name": "Family Pass",
-                "price": "450.75",
-                "description": "Family admission",
-                "service_status": "Active",
-            },
-        )
-        self.assertEqual(response.status_code, 302)
-        with self.app.app_context():
-            created = Service.query.filter_by(
-                zoo_id=self.zoo_id,
-                catalog_type="pass",
-                name="Family Pass",
-            ).one()
-            self.created_service_ids.append(created.id)
-            self.assertEqual(created.price, 450.75)
-            self.assertEqual(created.description, "Family admission")
-
-        response = self.client.post(
-            "/animal-farm-admin/passes/save",
-            data={
-                "csrf_token": "pass-mvp-csrf",
-                "pass_id": str(self.active_pass_id),
-                "name": "Adult Plus Pass",
-                "price": "150.00",
-                "description": "Updated inclusions",
-                "service_status": "Active",
-            },
-        )
-        self.assertEqual(response.status_code, 302)
-        with self.app.app_context():
-            updated = db.session.get(Service, self.active_pass_id)
-            self.assertEqual(updated.name, "Adult Plus Pass")
-            self.assertEqual(updated.price, 150.0)
-            self.assertEqual(updated.description, "Updated inclusions")
-
-        response = self.client.post(
-            "/animal-farm-admin/passes/save",
-            data={
-                "csrf_token": "pass-mvp-csrf",
-                "pass_id": str(self.other_pass_id),
-                "name": "Hijacked Pass",
-                "price": "1",
-                "service_status": "Inactive",
-            },
-        )
-        self.assertEqual(response.status_code, 302)
-        with self.app.app_context():
-            other_pass = db.session.get(Service, self.other_pass_id)
-            self.assertEqual(other_pass.name, "Other Zoo Pass")
-            self.assertEqual(other_pass.price, 300.0)
-            self.assertEqual(other_pass.service_status, "Active")
-
-        response = self.client.post(
+            data={"csrf_token": "pass-mvp-csrf"},
+        ).status_code, 404)
+        self.assertEqual(self.client.post(
             f"/animal-farm-admin/passes/{self.active_pass_id}/deactivate",
             data={"csrf_token": "pass-mvp-csrf"},
-        )
-        self.assertEqual(response.status_code, 302)
-        with self.app.app_context():
-            self.assertEqual(db.session.get(Service, self.active_pass_id).service_status, "Inactive")
+        ).status_code, 404)
 
     def test_visitor_sees_active_passes_and_books_server_priced_pending_reservation(self):
         self._login(
@@ -265,7 +203,7 @@ class PassBookingMvpTestCase(unittest.TestCase):
         self.assertIn("Adult Pass", reservation_html)
         self.assertIn("2 × Adult Pass", reservation_html)
         self.assertIn("Pending", reservation_html)
-        self.assertNotIn("Pay Now", reservation_html)
+        self.assertIn("Pay Now", reservation_html)
 
         checkout_response = self.client.get(
             "/visitor/checkout",
