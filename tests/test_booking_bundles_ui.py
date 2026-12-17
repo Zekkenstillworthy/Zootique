@@ -3,7 +3,7 @@ import secrets
 import unittest
 
 from app import create_app
-from models import BookingBundle, Service, SubscriptionPlan, User, Zoo, ZooSubscription, db
+from models import BookingBundle, Event, Service, SubscriptionPlan, User, Zoo, ZooSubscription, db
 
 
 class BookingBundlesUiTestCase(unittest.TestCase):
@@ -13,6 +13,7 @@ class BookingBundlesUiTestCase(unittest.TestCase):
         self.client = self.app.test_client()
         self.created_bundle_ids = []
         self.created_service_id = None
+        self.created_event_id = None
         self.created_sub_id = None
         self.created_zoo_id = None
         self.created_user_ids = []
@@ -64,6 +65,10 @@ class BookingBundlesUiTestCase(unittest.TestCase):
                 row = db.session.get(BookingBundle, bid)
                 if row:
                     db.session.delete(row)
+            if self.created_event_id:
+                event = db.session.get(Event, self.created_event_id)
+                if event:
+                    db.session.delete(event)
             if self.created_service_id:
                 svc = db.session.get(Service, self.created_service_id)
                 if svc:
@@ -95,6 +100,68 @@ class BookingBundlesUiTestCase(unittest.TestCase):
         db.session.commit()
         self.created_user_ids.append(user.id)
         return user.id
+
+    def test_events_are_hidden_and_rejected_for_bundle_create_and_update(self):
+        self._login(self.admin_id, "zoo_admin")
+        event_name = f"Bundle Test Event {secrets.token_hex(2)}"
+        with self.app.app_context():
+            event = Event(zoo_id=self.zoo_id, name=event_name)
+            db.session.add(event)
+            db.session.commit()
+            self.created_event_id = event.id
+
+        res_get = self.client.get("/animal-farm-admin/booking-bundles")
+        self.assertEqual(res_get.status_code, 200)
+        html = res_get.get_data(as_text=True)
+        self.assertNotIn(f"Event: {event_name}", html)
+        self.assertIn("Select which booking passes or types are included.", html)
+
+        invalid_create = self.client.post(
+            "/animal-farm-admin/booking-bundles/create",
+            data={
+                "csrf_token": "test-csrf-token",
+                "name": f"Invalid Bundle {secrets.token_hex(2)}",
+                "booking_inclusions": [f"Event: {event_name}"],
+                "price": "100",
+            },
+            follow_redirects=True,
+        )
+        self.assertIn("Only available booking passes and types can be included.", invalid_create.get_data(as_text=True))
+
+        bundle_name = f"Valid Bundle {secrets.token_hex(2)}"
+        valid_create = self.client.post(
+            "/animal-farm-admin/booking-bundles/create",
+            data={
+                "csrf_token": "test-csrf-token",
+                "name": bundle_name,
+                "booking_inclusions": ["Park Admission Booking"],
+                "price": "100",
+            },
+            follow_redirects=False,
+        )
+        self.assertIn(valid_create.status_code, (302, 303))
+
+        with self.app.app_context():
+            bundle = BookingBundle.query.filter_by(zoo_id=self.zoo_id, name=bundle_name).first()
+            self.assertIsNotNone(bundle)
+            self.created_bundle_ids.append(bundle.id)
+            bundle_id = bundle.id
+            original_inclusions = bundle.get_booking_inclusion_list()
+
+        invalid_update = self.client.post(
+            f"/animal-farm-admin/booking-bundles/{bundle_id}/update",
+            data={
+                "csrf_token": "test-csrf-token",
+                "name": bundle_name,
+                "booking_inclusions": [f"Event: {event_name}"],
+                "price": "100",
+            },
+            follow_redirects=True,
+        )
+        self.assertIn("Only available booking passes and types can be included.", invalid_update.get_data(as_text=True))
+        with self.app.app_context():
+            bundle = db.session.get(BookingBundle, bundle_id)
+            self.assertEqual(bundle.get_booking_inclusion_list(), original_inclusions)
 
     def _login(self, user_id: int, role: str):
         with self.client.session_transaction() as sess:

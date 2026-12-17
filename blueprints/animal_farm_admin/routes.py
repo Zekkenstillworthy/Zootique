@@ -899,17 +899,6 @@ def _bundle_booking_options(zoo: Zoo) -> list[str]:
     ):
         if default_opt not in options:
             options.append(default_opt)
-    active_events = (
-        Event.query
-        .filter_by(zoo_id=zoo.id)
-        .order_by(Event.name.asc())
-        .all()
-    )
-    for ev in active_events:
-        if ev.name:
-            label = f'Event: {ev.name}'
-            if label not in options:
-                options.append(label)
     return options
 
 
@@ -1014,6 +1003,9 @@ def _bundle_from_request(zoo: Zoo, bundle: BookingBundle | None = None):
         cleaned_b = str(raw_b).strip()
         if cleaned_b and cleaned_b not in selected_bookings:
             selected_bookings.append(cleaned_b)
+    allowed_booking_options = set(_bundle_booking_options(zoo))
+    if any(booking not in allowed_booking_options for booking in selected_bookings):
+        return None, 'Only available booking passes and types can be included.'
 
     service_id_list_raw = request.form.getlist('service_ids')
     selected_service_ids = []
