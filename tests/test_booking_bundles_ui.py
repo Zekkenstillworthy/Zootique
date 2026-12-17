@@ -249,25 +249,26 @@ class BookingBundlesUiTestCase(unittest.TestCase):
                         db.session.delete(row)
                         db.session.commit()
 
-    def test_booking_venue_catalog_accepts_image_url_without_changing_reservations(self):
+    def test_booking_catalog_ignores_url_fields_and_preserves_legacy_images(self):
         self._login(self.admin_id, "zoo_admin")
 
         res_add = self.client.get("/animal-farm-admin/bookings/manage?tab=add")
         self.assertEqual(res_add.status_code, 200)
-        self.assertIn('id="booking_image_url"', res_add.get_data(as_text=True))
+        html_add = res_add.get_data(as_text=True)
+        self.assertNotIn('id="booking_category"', html_add)
+        self.assertNotIn('id="booking_image_url"', html_add)
 
         venue_name = f"Sanctuary Pavilion {secrets.token_hex(2)}"
-        image_url = "https://images.example.test/venues/sanctuary-pavilion.jpg"
         res_save = self.client.post(
             "/animal-farm-admin/bookings/catalog/save",
             data={
                 "csrf_token": "test-csrf-token",
                 "name": venue_name,
                 "price": "1200",
-                "category": "Venue Rental",
+                "category": "Ignored category",
                 "service_status": "Active",
                 "max_guest_capacity": "40",
-                "image_url": image_url,
+                "image_url": "https://images.example.test/ignored.jpg",
             },
             follow_redirects=False,
         )
@@ -280,36 +281,35 @@ class BookingBundlesUiTestCase(unittest.TestCase):
                 self.assertIsNotNone(venue)
                 catalog_id = venue.id
                 self.assertEqual(venue.catalog_type, "booking")
-                self.assertEqual(venue.image_url, image_url)
+                self.assertIsNone(venue.category)
+                self.assertIsNone(venue.image_url)
+                venue.category = "Legacy Category"
+                venue.image_url = "https://images.example.test/venues/legacy-pavilion.jpg"
+                db.session.commit()
+                legacy_image_url = venue.image_url
 
-            res_edit = self.client.get(
-                f"/animal-farm-admin/bookings/manage?tab=add&edit_id={catalog_id}"
-            )
-            self.assertIn(image_url, res_edit.get_data(as_text=True))
-
-            invalid_venue_name = f"Invalid URL Venue {secrets.token_hex(2)}"
-            res_invalid = self.client.post(
+            res_edit = self.client.post(
                 "/animal-farm-admin/bookings/catalog/save",
                 data={
                     "csrf_token": "test-csrf-token",
-                    "name": invalid_venue_name,
-                    "price": "100",
-                    "category": "Venue Rental",
+                    "booking_item_id": str(catalog_id),
+                    "name": f"{venue_name} Updated",
+                    "price": "1250",
                     "service_status": "Active",
-                    "max_guest_capacity": "20",
-                    "image_url": "javascript:alert(1)",
+                    "max_guest_capacity": "45",
                 },
-                follow_redirects=True,
+                follow_redirects=False,
             )
-            self.assertEqual(res_invalid.status_code, 200)
-            self.assertIn("Image URL must be a valid HTTP or HTTPS URL.", res_invalid.get_data(as_text=True))
+            self.assertIn(res_edit.status_code, (302, 303))
             with self.app.app_context():
-                self.assertIsNone(Service.query.filter_by(zoo_id=self.zoo_id, name=invalid_venue_name).first())
+                venue = db.session.get(Service, catalog_id)
+                self.assertEqual(venue.category, "Legacy Category")
+                self.assertEqual(venue.image_url, legacy_image_url)
 
-            res_reservation = self.client.get("/animal-farm-admin/bookings?tab=add")
-            reservation_html = res_reservation.get_data(as_text=True)
-            self.assertIn("Visitor Name", reservation_html)
-            self.assertNotIn('id="booking_image_url"', reservation_html)
+            self._login(self.visitor_id, "visitor")
+            visitor_bookings = self.client.get("/visitor/bookings")
+            self.assertEqual(visitor_bookings.status_code, 200)
+            self.assertIn(legacy_image_url, visitor_bookings.get_data(as_text=True))
         finally:
             if catalog_id:
                 with self.app.app_context():

@@ -54,8 +54,6 @@ from services.subscription_guard import FEATURE_TIERS
 from services.subscription_guard import feature_limit, limit_allows, feature_required_tier
 from services.subscription_catalog import plan_context, resolve_tier_level, sort_plans
 from services.service_catalog import (
-    BOOKING_VENUE_CATEGORIES,
-    BOOKING_VENUE_CATEGORY_VALUES,
     PROMOTION_CATEGORIES,
     PROMOTION_CATEGORY_VALUES,
     SERVICE_CATEGORIES,
@@ -579,20 +577,22 @@ def _save_catalog_entry(
     zoo: Zoo,
     *,
     catalog_type: str,
-    category_values: tuple[str, ...],
     item_label: str,
     redirect_endpoint: str,
+    category_values: tuple[str, ...] | None = None,
 ):
     """Create or update a Venue/Booking ('booking') or Activity/Service ('service') catalog entry."""
     item_id = request.form.get('service_id') or request.form.get('booking_item_id')
     name = (request.form.get('name') or '').strip()
     price_raw = (request.form.get('price') or '').strip()
-    category = (request.form.get('category') or '').strip() or None
+    category = None
+    if catalog_type == 'service':
+        category = (request.form.get('category') or '').strip() or None
     service_status = (request.form.get('service_status') or '').strip()
     max_guest_capacity = request.form.get('max_guest_capacity', type=int)
     description = (request.form.get('description') or '').strip() or None
     image_file = request.files.get('image_file')
-    image_url = (request.form.get('image_url') or '').strip()
+    image_url = (request.form.get('image_url') or '').strip() if catalog_type == 'service' else ''
 
     if not name:
         flash(f'{item_label} name is required.', 'error')
@@ -611,7 +611,7 @@ def _save_catalog_entry(
     if max_guest_capacity is None or max_guest_capacity < 1:
         flash('Maximum guest capacity must be at least 1.', 'error')
         return redirect(url_for(redirect_endpoint, tab='list'))
-    if category and category not in category_values:
+    if category_values is not None and category and category not in category_values:
         flash(f'Please select a valid {item_label.lower()} category.', 'error')
         return redirect(url_for(redirect_endpoint, tab='list'))
 
@@ -636,7 +636,8 @@ def _save_catalog_entry(
     service.catalog_type = catalog_type
     service.name = name
     service.price = price
-    service.category = category
+    if catalog_type == 'service':
+        service.category = category
     service.service_status = service_status
     service.max_guest_capacity = max_guest_capacity
     service.description = description
@@ -648,7 +649,7 @@ def _save_catalog_entry(
         if not uploaded_url:
             return redirect(url_for(redirect_endpoint, tab='list'))
         service.image_url = uploaded_url
-    elif image_url:
+    elif catalog_type == 'service' and image_url:
         if not _is_valid_catalog_image_url(image_url):
             flash('Image URL must be a valid HTTP or HTTPS URL.', 'error')
             return redirect(url_for(redirect_endpoint, tab='add'))
@@ -686,7 +687,6 @@ def bookings_crud():
         zoo=zoo,
         booking_items=booking_items,
         edit_booking_item=edit_booking_item,
-        booking_categories=BOOKING_VENUE_CATEGORIES,
         service_statuses=SERVICE_STATUSES,
         selected_tab=selected_tab,
     )
@@ -701,7 +701,6 @@ def save_booking_venue():
     return _save_catalog_entry(
         zoo,
         catalog_type='booking',
-        category_values=BOOKING_VENUE_CATEGORY_VALUES,
         item_label='Booking',
         redirect_endpoint='animal_farm_admin.bookings_crud',
     )

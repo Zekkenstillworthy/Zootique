@@ -1,8 +1,9 @@
 from datetime import date, datetime, timedelta
-from html import escape
+from io import BytesIO
 import re
 import secrets
 import unittest
+from unittest.mock import patch
 
 from app import create_app
 from models import (
@@ -15,9 +16,6 @@ from models import (
     ZooSubscription,
     db,
 )
-from services.service_catalog import BOOKING_VENUE_CATEGORIES
-
-
 class BookingVenuesCatalogTestCase(unittest.TestCase):
     def setUp(self):
         self.app = create_app()
@@ -142,11 +140,12 @@ class BookingVenuesCatalogTestCase(unittest.TestCase):
         self.assertIn("PWD / Senior Citizen Discount", html_add)
         self.assertIn("Kids Booking (Age &amp; Height)", html_add)
         self.assertIn(">Inclusion</label>", html_add)
+        self.assertNotIn('id="booking_category"', html_add)
+        self.assertNotIn('id="booking_image_url"', html_add)
+        self.assertNotIn("Top View Switcher", html_add)
         self.assertNotIn("Visitor Name", html_add)
-        for cat_val, _ in BOOKING_VENUE_CATEGORIES:
-            self.assertIn(f'value="{escape(cat_val)}"', html_add)
 
-        # 2. Save a Booking Venue with Venue Rental + PWD & Kids rules
+        # 2. Save a Booking Venue without category or an image URL
         venue_name = f"Main Sanctuary Pavilion {secrets.token_hex(2)}"
         res_save = self.client.post(
             "/animal-farm-admin/bookings/catalog/save",
@@ -154,7 +153,8 @@ class BookingVenuesCatalogTestCase(unittest.TestCase):
                 "csrf_token": "test-csrf-token",
                 "name": venue_name,
                 "price": "1500",
-                "category": "Venue Rental",
+                "category": "Legacy category must be ignored",
+                "image_url": "https://example.test/ignored.jpg",
                 "service_status": "Active",
                 "max_guest_capacity": "35",
                 "pwd_senior_enabled": "1",
@@ -175,20 +175,27 @@ class BookingVenuesCatalogTestCase(unittest.TestCase):
             self.created_service_ids.append(venue.id)
             venue_id = venue.id
             self.assertEqual(venue.catalog_type, "booking")
-            self.assertEqual(venue.category, "Venue Rental")
+            self.assertIsNone(venue.category)
+            self.assertIsNone(venue.image_url)
             self.assertEqual(venue.max_guest_capacity, 35)
             inclusions = venue.get_inclusion_items()
             self.assertTrue(any("Age 5, 3 ft" in line and "50% Kid Rate" in line for line in inclusions))
             self.assertTrue(any("PWD / Senior Citizen Discount (20%" in line for line in inclusions))
             self.assertIn("Private Pavilion Access", inclusions)
             self.assertIn("Dedicated Park Guide", inclusions)
+            venue.category = "Legacy Venue Category"
+            venue.image_url = "https://images.example.test/legacy-pavilion.jpg"
+            db.session.commit()
+            legacy_image_url = venue.image_url
 
         # 3. Appears in Booking List, excluded from Services List (and vice versa)
         res_bk_list = self.client.get("/animal-farm-admin/bookings/manage?tab=list")
         self.assertEqual(res_bk_list.status_code, 200)
         html_bk_list = res_bk_list.get_data(as_text=True)
+        self.assertIn("Add Booking", html_bk_list)
         self.assertIn(venue_name, html_bk_list)
-        self.assertIn("Venue Rental", html_bk_list)
+        self.assertNotIn("<th>Category</th>", html_bk_list)
+        self.assertNotIn("Legacy Venue Category", html_bk_list)
         self.assertIn("Private Pavilion Access", html_bk_list)
         self.assertNotIn(self.activity_svc_name, html_bk_list)
 
@@ -271,13 +278,20 @@ class BookingVenuesCatalogTestCase(unittest.TestCase):
         res_v_bk = self.client.get("/visitor/bookings")
         self.assertEqual(res_v_bk.status_code, 200)
         html_v_bk = res_v_bk.get_data(as_text=True)
-        self.assertIn('id="vb-exp-category-pills"', html_v_bk)
-        self.assertIn('data-cat="Venue Rental"', html_v_bk)
+        booking_panel = re.search(
+            r'id="vb-booking-choices-section".*?id="vb-services-section"',
+            html_v_bk,
+            re.S,
+        )
+        self.assertIsNotNone(booking_panel)
+        self.assertNotIn("Legacy Venue Category", booking_panel.group(0))
+        self.assertNotIn("vb-exp-category-pills", html_v_bk)
         self.assertIn(f'name="booking_qty_{venue_id}"', html_v_bk)
         self.assertNotIn(f'name="service_qty_{venue_id}"', html_v_bk)
         self.assertIn(f'name="service_qty_{self.activity_svc_id}"', html_v_bk)
         self.assertIn(venue_name, html_v_bk)
         self.assertIn("Private Pavilion Access", html_v_bk)
+        self.assertIn(legacy_image_url, html_v_bk)
 
         res_v_svc = self.client.get("/visitor/services")
         self.assertEqual(res_v_svc.status_code, 200)
@@ -313,7 +327,7 @@ class BookingVenuesCatalogTestCase(unittest.TestCase):
         )
         self.assertEqual(res_quote_bad.status_code, 422)
 
-        # 7. Admin can edit & delete the Booking Venue
+        # 7. Legacy category and image data remain intact when Admin edits it.
         self._login(self.admin_id, "zoo_admin")
         updated_name = f"{venue_name} Updated"
         res_edit = self.client.post(
@@ -323,7 +337,6 @@ class BookingVenuesCatalogTestCase(unittest.TestCase):
                 "booking_item_id": str(venue_id),
                 "name": updated_name,
                 "price": "1650",
-                "category": "VIP Area",
                 "service_status": "Active",
                 "max_guest_capacity": "40",
                 "description": "VIP Lounge Access",
@@ -334,9 +347,17 @@ class BookingVenuesCatalogTestCase(unittest.TestCase):
         with self.app.app_context():
             v_upd = db.session.get(Service, venue_id)
             self.assertEqual(v_upd.name, updated_name)
-            self.assertEqual(v_upd.category, "VIP Area")
+            self.assertEqual(v_upd.category, "Legacy Venue Category")
+            self.assertEqual(v_upd.image_url, legacy_image_url)
             self.assertEqual(v_upd.price, 1650.0)
 
+        self._login(self.visitor_id, "visitor")
+        res_v_bk_updated = self.client.get("/visitor/bookings")
+        self.assertIn(updated_name, res_v_bk_updated.get_data(as_text=True))
+        self.assertIn(legacy_image_url, res_v_bk_updated.get_data(as_text=True))
+
+        # 8. Admin can delete the Booking Venue
+        self._login(self.admin_id, "zoo_admin")
         res_del = self.client.post(
             f"/animal-farm-admin/bookings/catalog/{venue_id}/delete",
             data={"csrf_token": "test-csrf-token"},
@@ -346,6 +367,120 @@ class BookingVenuesCatalogTestCase(unittest.TestCase):
         with self.app.app_context():
             self.assertIsNone(db.session.get(Service, venue_id))
             self.created_service_ids.remove(venue_id)
+
+    def test_staff_booking_and_service_catalog_changes_reach_visitor_pages(self):
+        self._login(self.staff_id, "zoo_staff")
+
+        add_form = self.client.get("/animal-farm-admin/bookings/manage?tab=add")
+        self.assertEqual(add_form.status_code, 200)
+        form_html = add_form.get_data(as_text=True)
+        self.assertNotIn('id="booking_category"', form_html)
+        self.assertNotIn('id="booking_image_url"', form_html)
+
+        booking_name = f"Staff Booking {secrets.token_hex(2)}"
+        uploaded_image_url = "https://images.example.test/staff-booking.jpg"
+        with patch(
+            "blueprints.animal_farm_admin.routes._save_uploaded_image",
+            return_value=uploaded_image_url,
+        ):
+            save_booking = self.client.post(
+                "/animal-farm-admin/bookings/catalog/save",
+                data={
+                    "csrf_token": "test-csrf-token",
+                    "name": booking_name,
+                    "price": "250",
+                    "service_status": "Active",
+                    "max_guest_capacity": "15",
+                    "image_file": (BytesIO(b"image-bytes"), "booking.jpg"),
+                },
+                follow_redirects=False,
+            )
+        self.assertIn(save_booking.status_code, (302, 303))
+
+        with self.app.app_context():
+            booking_item = Service.query.filter_by(
+                zoo_id=self.zoo_id,
+                name=booking_name,
+                catalog_type="booking",
+            ).first()
+            self.assertIsNotNone(booking_item)
+            self.created_service_ids.append(booking_item.id)
+            booking_item_id = booking_item.id
+            self.assertIsNone(booking_item.category)
+            self.assertEqual(booking_item.image_url, uploaded_image_url)
+
+        service_name = f"Staff Visitor Service {secrets.token_hex(2)}"
+        save_service = self.client.post(
+            "/animal-farm-staff/services/save",
+            data={
+                "csrf_token": "test-csrf-token",
+                "name": service_name,
+                "price": "125",
+                "category": "Animal Interaction",
+                "service_status": "Active",
+                "max_guest_capacity": "12",
+                "description": "Staff-created visitor service",
+            },
+            follow_redirects=False,
+        )
+        self.assertIn(save_service.status_code, (302, 303))
+
+        with self.app.app_context():
+            service = Service.query.filter_by(
+                zoo_id=self.zoo_id,
+                name=service_name,
+                catalog_type="service",
+            ).first()
+            self.assertIsNotNone(service)
+            self.created_service_ids.append(service.id)
+            service_id = service.id
+
+        updated_booking_name = f"{booking_name} Updated"
+        update_booking = self.client.post(
+            "/animal-farm-admin/bookings/catalog/save",
+            data={
+                "csrf_token": "test-csrf-token",
+                "booking_item_id": str(booking_item_id),
+                "name": updated_booking_name,
+                "price": "275",
+                "service_status": "Active",
+                "max_guest_capacity": "18",
+            },
+            follow_redirects=False,
+        )
+        self.assertIn(update_booking.status_code, (302, 303))
+
+        updated_service_name = f"{service_name} Updated"
+        update_service = self.client.post(
+            "/animal-farm-staff/services/save",
+            data={
+                "csrf_token": "test-csrf-token",
+                "service_id": str(service_id),
+                "name": updated_service_name,
+                "price": "150",
+                "category": "Guided Tours",
+                "service_status": "Active",
+                "max_guest_capacity": "14",
+                "description": "Updated staff-created visitor service",
+            },
+            follow_redirects=False,
+        )
+        self.assertIn(update_service.status_code, (302, 303))
+
+        self._login(self.visitor_id, "visitor")
+        visitor_bookings = self.client.get("/visitor/bookings")
+        self.assertEqual(visitor_bookings.status_code, 200)
+        booking_html = visitor_bookings.get_data(as_text=True)
+        self.assertIn(updated_booking_name, booking_html)
+        self.assertIn(f'src="{uploaded_image_url}"', booking_html)
+
+        visitor_services = self.client.get("/visitor/services")
+        self.assertEqual(visitor_services.status_code, 200)
+        services_html = visitor_services.get_data(as_text=True)
+        self.assertIn(updated_service_name, services_html)
+        with self.app.app_context():
+            saved_service = db.session.get(Service, service_id)
+            self.assertEqual(saved_service.name, updated_service_name)
 
 
 if __name__ == "__main__":

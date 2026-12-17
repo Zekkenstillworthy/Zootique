@@ -23,20 +23,7 @@
 </div>
 
 <div style="display:grid; gap:20px;">
-  <!-- Top View Switcher -->
-  <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
-    <div style="display:inline-flex; gap:6px; background:#f1f5f9; padding:4px; border-radius:10px; border:1px solid var(--border, #e2e8f0);">
-      <a href="{{ url_for('animal_farm_admin.bookings_crud', tab='add') }}"
-         class="btn btn-sm {{ 'btn-primary' if active_tab == 'add' else 'btn-ghost' }}"
-         style="border-radius:8px; text-decoration:none;">
-        <i class="fa-solid fa-plus-circle"></i> Add Booking
-      </a>
-      <a href="{{ url_for('animal_farm_admin.bookings_crud', tab='list') }}"
-         class="btn btn-sm {{ 'btn-primary' if active_tab == 'list' else 'btn-ghost' }}"
-         style="border-radius:8px; text-decoration:none;">
-        <i class="fa-solid fa-list"></i> Booking List
-      </a>
-    </div>
+  <div style="display:flex; justify-content:flex-end;">
     <a href="{{ url_for('animal_farm_admin.booking_management') }}" class="btn btn-outline btn-sm" style="text-decoration:none;">
       <i class="fa-solid fa-calendar-check"></i> Visitor Reservations
     </a>
@@ -84,16 +71,6 @@
               <span class="zf-error" id="booking_price_error" role="alert">
                 <i class="fa-solid fa-triangle-exclamation"></i> Please enter a valid price.
               </span>
-            </div>
-
-            <div class="zf-field">
-              <label class="zf-label" for="booking_category">Category</label>
-              <select id="booking_category" name="category" class="zf-control">
-                <option value="">-- Select category --</option>
-                {% for value, label in booking_categories %}
-                <option value="{{ value }}" {% if edit_booking_item and edit_booking_item.category == value %}selected{% endif %}>{{ label }}</option>
-                {% endfor %}
-              </select>
             </div>
 
             <div class="zf-field">
@@ -190,14 +167,6 @@
             </div>
 
             <div class="zf-field zf-full">
-              <label class="zf-label" for="booking_image_url">Image from URL</label>
-              <input type="text" id="booking_image_url" name="image_url" class="zf-control"
-                     value="{{ edit_booking_item.image_url if edit_booking_item and edit_booking_item.image_url and (edit_booking_item.image_url.startswith('http://') or edit_booking_item.image_url.startswith('https://')) else '' }}"
-                     placeholder="https://example.com/zoo-venue.jpg" inputmode="url" autocomplete="url">
-              <small class="zf-help">Paste a direct HTTP or HTTPS image link for this zoo venue. An uploaded file takes priority.</small>
-            </div>
-
-            <div class="zf-field zf-full">
               <label class="zf-label" for="booking_image_file">Picture</label>
               <div class="zf-upload-box" id="bookingUploadBox">
                 <input type="file" id="booking_image_file" name="image_file" accept="image/jpeg,image/png,image/webp" aria-label="Upload booking picture">
@@ -259,7 +228,6 @@
               <th style="width:70px;">Image</th>
               <th>Name</th>
               <th>Price</th>
-              <th>Category</th>
               <th>Status</th>
               <th>Max Guests</th>
               <th>Inclusion</th>
@@ -278,13 +246,6 @@
                 </td>
                 <td>{{ b.name }}</td>
                 <td style="font-weight:700; color:var(--primary);">&#8369;{{ '%.2f'|format(b.price or 0) }}</td>
-                <td>
-                  {% if b.category %}
-                  <span style="display:inline-block; background:#ecfdf5; color:#166534; font-size:11px; font-weight:700; padding:3px 9px; border-radius:99px; white-space:nowrap;">{{ b.category }}</span>
-                  {% else %}
-                  <span style="color:var(--text-muted);">-</span>
-                  {% endif %}
-                </td>
                 <td>
                   {% if b.service_status == 'Active' %}
                   <span class="badge badge-confirmed">Active</span>
@@ -321,7 +282,7 @@
                 </td>
               </tr>
             {% else %}
-              <tr><td colspan="8" style="color:var(--text-muted);text-align:center;padding:28px;">No bookings yet. Click <strong>Add Booking</strong> to add a zoo venue or pass.</td></tr>
+              <tr><td colspan="7" style="color:var(--text-muted);text-align:center;padding:28px;">No bookings yet. Click <strong>Add Booking</strong> to add a zoo venue or pass.</td></tr>
             {% endfor %}
           </tbody>
         </table>
